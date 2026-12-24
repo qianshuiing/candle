@@ -1,0 +1,6 @@
+{
+  "name": "夜游 NOCTURNE",
+  "description": "复古哥特与酒红羊皮卷风格的 AI 角色扮演与情绪陪伴工坊，支持羊皮卷签名开屏、资料库、世界书、设置（面具/预设/正则/数据库）与类 Mufy 的安全隔离 HTML/SVG 及全局 CSS 渲染。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
