@@ -140,7 +140,10 @@ export function RegexGroupsPanel({
           <p className="text-xs" style={{ color: 'var(--fg-secondary)' }}>
             按「正则组 → 多条正则规则」分类管理，支持酒馆 regex_scripts（单条或批量）导入导出。
           </p>
-          <div className="flex items-center gap-2">
+          <div
+            className="nocturne-tab-group inline-flex flex-wrap items-center gap-1.5 p-1 rounded-lg border"
+            style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-brass)' }}
+          >
             <input
               ref={importRef}
               type="file"
@@ -151,7 +154,7 @@ export function RegexGroupsPanel({
             <button
               type="button"
               onClick={() => importRef.current?.click()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs rounded-lg border cursor-pointer"
+              className="nocturne-tab-btn inline-flex items-center gap-1.5 px-3.5 py-2 text-xs rounded-md border cursor-pointer"
               style={{
                 borderColor: 'var(--border-brass)',
                 backgroundColor: 'var(--bg-surface)',
@@ -164,7 +167,7 @@ export function RegexGroupsPanel({
             <button
               type="button"
               onClick={handleAddGroup}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-lg cursor-pointer"
+              className="nocturne-tab-btn nocturne-tab-btn-active inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-md cursor-pointer"
               style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
             >
               <Plus size={14} />
@@ -196,13 +199,13 @@ export function RegexGroupsPanel({
             return (
               <div
                 key={group.id}
-                className="nocturne-panel rounded-xl p-5 flex flex-col justify-between gap-4"
+                className="nocturne-panel nocturne-feature-card relative overflow-hidden rounded-xl p-5 flex flex-col justify-between gap-4"
                 style={{ opacity: group.enabled ? 1 : 0.7 }}
               >
-                <div className="flex items-start justify-between gap-3">
+                <div className="relative z-10 flex items-start justify-between gap-3">
                   <div className="flex items-start gap-3 min-w-0">
                     <div
-                      className="w-10 h-10 rounded-lg flex items-center justify-center shrink-0"
+                      className="nocturne-feature-card-icon w-10 h-10 rounded-lg flex items-center justify-center shrink-0"
                       style={{
                         backgroundColor: 'var(--brass-glow)',
                         color: 'var(--brass)',
@@ -330,11 +333,14 @@ export function RegexGroupsPanel({
           <ArrowLeft size={14} />
           <span>返回正则组列表</span>
         </button>
-        <div className="flex items-center gap-2">
+        <div
+          className="nocturne-tab-group inline-flex flex-wrap items-center gap-1.5 p-1 rounded-lg border"
+          style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-brass)' }}
+        >
           <button
             type="button"
             onClick={() => handleDuplicateGroup(selectedGroup)}
-            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs rounded-lg border cursor-pointer"
+            className="nocturne-tab-btn inline-flex items-center gap-1 px-3 py-1.5 text-xs rounded-md border cursor-pointer"
             style={{ borderColor: 'var(--border-brass)', color: 'var(--fg-primary)' }}
           >
             <Copy size={12} />
@@ -348,7 +354,7 @@ export function RegexGroupsPanel({
                 exportRegexGroupToTavern(selectedGroup, groupRules)
               )
             }
-            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs rounded-lg border cursor-pointer"
+            className="nocturne-tab-btn inline-flex items-center gap-1 px-3 py-1.5 text-xs rounded-md border cursor-pointer"
             style={{ borderColor: 'var(--border-brass)', color: 'var(--brass)' }}
           >
             <Download size={12} />
@@ -357,7 +363,7 @@ export function RegexGroupsPanel({
           <button
             type="button"
             onClick={() => handleAddRule(selectedGroup.id)}
-            className="inline-flex items-center gap-1 px-3.5 py-1.5 text-xs font-medium rounded-lg cursor-pointer"
+            className="nocturne-tab-btn nocturne-tab-btn-active inline-flex items-center gap-1 px-3.5 py-1.5 text-xs font-medium rounded-md cursor-pointer"
             style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
           >
             <Plus size={13} />

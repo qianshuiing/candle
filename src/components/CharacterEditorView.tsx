@@ -27,12 +27,15 @@ import type {
   CastMember,
   CharacterCard,
   ModelConfig,
+  PhoneDetectionReport,
   PhoneGroup,
   RegexRule,
   ThemeMode,
   WorldbookBook,
   WorldbookEntry,
 } from '../types/nocturne';
+import { detectPhoneFeatures } from '../utils/phoneDetector';
+import { PhoneDetectionBanner } from './PhoneExtraApps';
 import { composeOpeningContent } from '../utils/parser';
 import { recognizeCastAndGroups } from '../utils/phoneAi';
 import { generateId } from '../utils/storage';
@@ -69,6 +72,7 @@ export function CharacterEditorView({
   const [name, setName] = useState(initialCard?.name || '');
   const [subtitle, setSubtitle] = useState(initialCard?.subtitle || '');
   const [avatarUrl, setAvatarUrl] = useState(initialCard?.avatarUrl || '');
+  const [avatarPopout3d, setAvatarPopout3d] = useState(Boolean(initialCard?.avatarPopout3d));
   const [description, setDescription] = useState(initialCard?.description || '');
   const [persona, setPersona] = useState(initialCard?.persona || '');
   const [emotionStrategy, setEmotionStrategy] = useState(
@@ -188,6 +192,9 @@ export function CharacterEditorView({
   );
   const [castRecognizing, setCastRecognizing] = useState(false);
   const [castNotice, setCastNotice] = useState('');
+  const [phoneDetection, setPhoneDetection] = useState<PhoneDetectionReport | undefined>(
+    initialCard?.phoneDetection
+  );
 
   const [mobileMode, setMobileMode] = useState<'edit' | 'preview'>('edit');
   const [error, setError] = useState('');
@@ -310,6 +317,7 @@ export function CharacterEditorView({
       name: trimmedName,
       subtitle: subtitle.trim(),
       avatarUrl: avatarUrl.trim(),
+      avatarPopout3d,
       description: description.trim(),
       persona: persona.trim(),
       emotionStrategy: emotionStrategy.trim(),
@@ -334,6 +342,7 @@ export function CharacterEditorView({
       disabledWorldbookEntryIds: disabledEntryIds,
       castMembers,
       phoneGroups,
+      phoneDetection,
       regexRules,
       memoryNotes: memoryNotes.trim(),
       createdAt: initialCard?.createdAt || now,
@@ -366,11 +375,14 @@ export function CharacterEditorView({
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div
+          className="nocturne-tab-group inline-flex flex-wrap items-center gap-1.5 p-1 rounded-lg border"
+          style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-brass)' }}
+        >
           <button
             type="button"
             onClick={() => handleSubmit(false)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs rounded-lg border whitespace-nowrap shrink-0 cursor-pointer"
+            className="nocturne-tab-btn inline-flex items-center gap-1.5 px-3.5 py-2 text-xs rounded-md border whitespace-nowrap shrink-0 cursor-pointer"
             style={{
               borderColor: 'var(--border-brass)',
               color: 'var(--fg-primary)',
@@ -383,7 +395,7 @@ export function CharacterEditorView({
           <button
             type="button"
             onClick={() => handleSubmit(true)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+            className="nocturne-tab-btn nocturne-tab-btn-active inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-md whitespace-nowrap shrink-0 cursor-pointer"
             style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
           >
             <Save size={14} />
@@ -406,11 +418,13 @@ export function CharacterEditorView({
       )}
 
       {/* 手机端 编辑/预览 切换 */}
-      <div className="flex lg:hidden items-center gap-1 p-1 rounded-lg mb-5 border" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-brass)' }}>
+      <div className="nocturne-tab-group flex lg:hidden items-center gap-1 p-1 rounded-lg mb-5 border" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-brass)' }}>
         <button
           type="button"
           onClick={() => setMobileMode('edit')}
-          className="flex-1 py-2 text-xs rounded-md inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          className={`nocturne-tab-btn ${
+            mobileMode === 'edit' ? 'nocturne-tab-btn-active ' : ''
+          }flex-1 py-2 text-xs rounded-md inline-flex items-center justify-center gap-1.5 cursor-pointer`}
           style={{
             backgroundColor: mobileMode === 'edit' ? 'var(--bg-elevated)' : 'transparent',
             color: mobileMode === 'edit' ? 'var(--fg-primary)' : 'var(--fg-muted)',
@@ -422,7 +436,9 @@ export function CharacterEditorView({
         <button
           type="button"
           onClick={() => setMobileMode('preview')}
-          className="flex-1 py-2 text-xs rounded-md inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          className={`nocturne-tab-btn ${
+            mobileMode === 'preview' ? 'nocturne-tab-btn-active ' : ''
+          }flex-1 py-2 text-xs rounded-md inline-flex items-center justify-center gap-1.5 cursor-pointer`}
           style={{
             backgroundColor: mobileMode === 'preview' ? 'var(--bg-elevated)' : 'transparent',
             color: mobileMode === 'preview' ? 'var(--fg-primary)' : 'var(--fg-muted)',
@@ -500,7 +516,7 @@ export function CharacterEditorView({
                   type="file"
                   accept="image/*"
                   onChange={handleAvatarUpload}
-                  className="hidden"
+                  className="sr-only"
                 />
                 <button
                   type="button"
@@ -516,6 +532,15 @@ export function CharacterEditorView({
                   <span>上传</span>
                 </button>
               </div>
+              <label className="inline-flex items-center gap-2 mt-2 text-[11px] cursor-pointer select-none" style={{ color: 'var(--fg-secondary)' }}>
+                <input
+                  type="checkbox"
+                  checked={avatarPopout3d}
+                  onChange={(e) => setAvatarPopout3d(e.target.checked)}
+                  className="accent-[var(--accent)]"
+                />
+                <span>开启「立体破框」显示（适合透明底 PNG 立绘，像立体头像框一样探出边框并带轮廓投影）</span>
+              </label>
             </div>
 
             <div>
@@ -1320,6 +1345,84 @@ export function CharacterEditorView({
               )}
             </div>
 
+            {/* 小手机结构与正则识别（展示型 + 交互型映射） */}
+            <div className="pt-4 border-t flex flex-col gap-2" style={{ borderColor: 'var(--border-brass)' }}>
+              {phoneDetection ? (
+                <PhoneDetectionBanner
+                  report={phoneDetection}
+                  onRescan={() => {
+                    const boundEntries = worldbook.filter(
+                      (wb) =>
+                        wb.bookId &&
+                        boundBookIds.includes(wb.bookId) &&
+                        !disabledEntryIds.includes(wb.id)
+                    );
+                    const next = detectPhoneFeatures(
+                      {
+                        name: name.trim(),
+                        description: description.trim(),
+                        persona: persona.trim(),
+                        openingMessage: openingGreetings[0] || '',
+                        openingGreetings,
+                        outputProtocol: outputProtocol.trim(),
+                        memoryNotes: memoryNotes.trim(),
+                        regexRules,
+                      },
+                      boundEntries
+                    );
+                    setPhoneDetection(next);
+                  }}
+                />
+              ) : (
+                <div
+                  className="rounded-2xl border p-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+                  style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-brass)' }}
+                >
+                  <div>
+                    <p className="font-medium" style={{ color: 'var(--fg-primary)' }}>
+                      小手机结构与正则自动识别
+                    </p>
+                    <p className="text-[11px] mt-0.5" style={{ color: 'var(--fg-muted)' }}>
+                      一键扫描人设、开场白、正则与关联世界书，自动识别展示型正则与交互型子应用映射。
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const boundEntries = worldbook.filter(
+                        (wb) =>
+                          wb.bookId &&
+                          boundBookIds.includes(wb.bookId) &&
+                          !disabledEntryIds.includes(wb.id)
+                      );
+                      const next = detectPhoneFeatures(
+                        {
+                          name: name.trim(),
+                          description: description.trim(),
+                          persona: persona.trim(),
+                          openingMessage: openingGreetings[0] || '',
+                          openingGreetings,
+                          outputProtocol: outputProtocol.trim(),
+                          memoryNotes: memoryNotes.trim(),
+                          regexRules,
+                        },
+                        boundEntries
+                      );
+                      setPhoneDetection(next);
+                    }}
+                    className="px-3 py-1.5 rounded-lg border text-[11px] cursor-pointer shrink-0"
+                    style={{
+                      borderColor: 'var(--accent)',
+                      backgroundColor: 'var(--brass-glow)',
+                      color: 'var(--brass)',
+                    }}
+                  >
+                    立即扫描识别
+                  </button>
+                </div>
+              )}
+            </div>
+
             <div className="pt-2 border-t" style={{ borderColor: 'var(--border-brass)' }}>
               <div className="flex items-center justify-between mb-3">
                 <span className="text-xs" style={{ color: 'var(--fg-secondary)' }}>
@@ -1454,6 +1557,60 @@ export function CharacterEditorView({
               </div>
             )}
           </div>
+
+          {/* 立体破框立绘 / 头像框预览 */}
+          {(avatarUrl.trim() || avatarPopout3d) && (
+            <div className="mb-5 pt-4">
+              <div className={`mx-auto max-w-[260px] ${avatarPopout3d ? 'nocturne-frame-3d' : ''}`}>
+                <div
+                  className={`${
+                    avatarPopout3d
+                      ? 'nocturne-frame-3d-back pt-2 pb-3 px-4 flex flex-col items-center overflow-visible'
+                      : 'rounded-2xl border p-3 flex items-center gap-3'
+                  }`}
+                  style={
+                    avatarPopout3d
+                      ? undefined
+                      : {
+                          backgroundColor: 'var(--bg-elevated)',
+                          borderColor: 'var(--border-brass)',
+                        }
+                  }
+                >
+                  {avatarUrl.trim() ? (
+                    <img
+                      src={avatarUrl.trim()}
+                      alt={name || '角色立绘预览'}
+                      referrerPolicy="no-referrer"
+                      className={
+                        avatarPopout3d
+                          ? 'nocturne-frame-3d-cutout w-36 h-40 object-contain object-bottom'
+                          : 'w-14 h-14 rounded-xl object-cover object-top border shrink-0 nocturne-avatar-3d'
+                      }
+                    />
+                  ) : (
+                    <div
+                      className="nocturne-avatar-3d w-16 h-16 rounded-2xl flex items-center justify-center font-display text-2xl mb-2"
+                      style={{
+                        backgroundColor: 'var(--bg-surface)',
+                        color: 'var(--brass)',
+                      }}
+                    >
+                      {(name || '角').slice(0, 1)}
+                    </div>
+                  )}
+                  <div className={avatarPopout3d ? 'text-center -mt-2 relative z-10' : 'min-w-0 flex-1'}>
+                    <p className="font-display text-sm font-semibold truncate" style={{ color: 'var(--fg-primary)' }}>
+                      {name || '新角色'}
+                    </p>
+                    <p className="text-[11px] truncate" style={{ color: 'var(--fg-muted)' }}>
+                      {subtitle || (avatarPopout3d ? '立体破框立绘预览 · 悬停微倾' : '平面头像预览')}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
 
           <RichMessageView
             content={previewCombinedOpening}

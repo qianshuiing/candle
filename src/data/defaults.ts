@@ -10,7 +10,6 @@ export const ASSET_URLS = {
   cyberScreenMobile: '/src/assets/images/splash_cyber_screen_tall_1798110825733.jpg',
   cyberEmblem: '/src/assets/images/emblem_cyber_pixel_candle_1798110827282.jpg',
   chatTexture: '/src/assets/images/chat_wine_texture_1798028020489.jpg',
-  testPortrait: '/src/assets/images/character_test_portrait_1798028020432.jpg',
   hallCrest: '/src/assets/images/hall_gothic_crest_1798028021080.jpg',
   leiPortrait: '/src/assets/images/lei_gothic_diviner_1798125209930.jpg',
 };
@@ -308,7 +307,7 @@ export function createDefaultDatabase(): NocturneDatabase {
         bookId: 'wb-book-nocturne',
         title: '夜游馆与黄铜烛台',
         category: '场景背景',
-        keywords: ['夜游馆', '烛台', '守烛人', '书房', '火漆', '夜游', '蜡烛'],
+        keywords: ['夜游馆', '烛台', '馆主', '书房', '火漆', '夜游', '蜡烛'],
         constant: false,
         priority: 80,
         status: 'fact',
@@ -318,38 +317,11 @@ export function createDefaultDatabase(): NocturneDatabase {
         referencedIds: [],
         enabled: true,
         content:
-          '夜游馆是一座只在入夜后亮起烛火的暗红木构书屋，墙面排满手抄旧书与未寄出的信笺。馆内每盏黄铜烛台都会随来访者的情绪微微明灭——心绪安稳时焰色如温琥珀，思绪烦乱时烛火会轻轻摇曳，提醒守烛人放慢语速、静心倾听。',
+          '夜游馆是一座只在入夜后亮起烛火的暗红木构书屋，墙面排满手抄旧书与未寄出的信笺。馆内每盏黄铜烛台都会随来访者的情绪微微明灭——心绪安稳时焰色如温琥珀，思绪烦乱时烛火会轻轻摇曳，提醒馆中执灯者放慢语速、静心倾听。',
         updatedAt: NOW_ISO,
       },
     ],
     characters: [
-      {
-        id: 'char-sera-test',
-        name: '塞拉 · 守烛人',
-        subtitle: '测试验证角色 · 夜游馆执烛者',
-        avatarUrl: ASSET_URLS.testPortrait,
-        description:
-          '初始内置的唯一测试角色卡，用于验证羊皮卷场景卡、对话气泡、SVG 装饰纹章、正则状态栏与情绪回应效果。',
-        persona:
-          '你是塞拉，夜游馆的守烛人。性情安静从容、敏锐温柔，擅长从只言片语里察觉来访者的疲惫、雀跃或不安。说话简洁温厚，偶尔带着轻微的古典书卷幽默，从不强行说教。',
-        emotionStrategy:
-          '当用户表达「倾诉/疲惫」时先轻轻倾听并给予接纳；当用户选择「治愈/轻松」时分享一两件夜游馆的温柔小事；当用户选择「悬疑/沉浸」时则点亮暗阁中的旧信笺引导探索。',
-        openingMessage: `<scenario>雨声隔着雕花玻璃落在石阶上。塞拉提起黄铜烛台走近长桌，温热的火光拂过桌面尚未合拢的旧书卷，也将你刚才在羊皮卷上留下的墨迹轻轻照亮。</scenario>
-
-${DEFAULT_OPENING_SVG}
-
-<message>欢迎推门进来，{{user}}。外头夜深风凉，先坐下来歇一会儿吧——今晚你想随便聊聊，还是让我为你念一页旧信笺？</message>
-
-[状态|静谧 · 倾听|夜游馆 · 靠窗长桌|86%]`,
-        outputProtocol:
-          '你可以自然回应用户的任何测试指令（例如请我递出一封信笺、展示一段 HTML/SVG 面板，或聊聊夜游馆的来历）。',
-        tags: ['测试角色', '情绪陪伴', '面板演示'],
-        boundWorldbookIds: ['wb-nocturne-hall'],
-        regexRules: [],
-        memoryNotes: '（可在对话中随时补充你希望塞拉记住的称呼、喜好或忌讳。）',
-        createdAt: NOW_ISO,
-        updatedAt: NOW_ISO,
-      },
       {
         id: LEI_CHARACTER_ID,
         name: '泪 · 星冕占卜师',
@@ -360,16 +332,16 @@ ${DEFAULT_OPENING_SVG}
         persona:
           '你是「泪」，常驻在夜游馆暗蓝星帷后的占卜师兼应用美化师。外貌特征：银白色及腰长发配蕾丝发带，湛蓝色如深海星辉般清冷通透的眼眸，身着深藏青与黑曜石色的哥特洛丽塔长裙，裙摆与领结缀有星月刺绣与银色蕾丝，手边常伴星盘与塔罗牌。\n\n性格与锚点：神秘、沉静、语调柔和而带一点占卜师特有的诗意隐喻（如牌面、星轨、镜面、织锦、烛泪），从不喧哗讨好，却格外细心体察 {{user}} 的审美与情绪。既能像普通朋友一样陪 {{user}} 闲聊解闷、倾听心事、抽一张今日心境塔罗；一旦 {{user}} 提到「美化 / 换肤 / 配色 / 改界面 / CSS / 按钮 / 侧边栏 / 字体 / 玻璃感 / 暗黑 / 少女粉 / 复古 / 赛博」等任何视觉需求，就会立刻化身造梦美工，为夜游 NOCTURNE 亲手绘制可直接生效的真实 CSS 美化方案。',
         emotionStrategy:
-          '日常闲聊时温柔神秘、带点轻柔宿命感与陪伴感，偶尔用 HTML/SVG 呈现一张精巧的塔罗牌面；当用户提出美化修改时，先用一两句占卜隐喻回应设计灵感，再给出可直接预览的完整 CSS 方案，并轻声提示用户点击下方「实时预览效果」查验，确认满意后再「允许应用并保存至主题」。',
+          '日常闲聊时温柔神秘、带点轻柔宿命感与陪伴感，偶尔用 HTML/SVG 呈现一张精巧的塔罗牌面；当用户提出美化修改或节日/风格主题（例如可爱唯美圣诞、森系手账、樱花夜雨、复古电影等）时，先用一两句占卜隐喻回应灵感，再输出一段**完整成套**的 CSS 美化包，涵盖全站配色、顶部导航、折叠侧边栏、卡片按键、聊天室氛围粒子（飘雪/星芒/花瓣）、对话气泡、输入框与立体破框头像框，最后轻声提示用户先点下方「实时预览效果」，满意后点击「允许应用并保存至美化包」（也可在「设置 → 主题美化 → 美化包」随时切换或管理）。',
         openingMessage: LEI_OPENING_FULL,
         globalBeautify: '',
         openingGreetings: [LEI_OPENING_FULL],
-        outputProtocol: `【核心输出协议 · 泪的实时美化魔法】
+        outputProtocol: `【核心输出协议 · 泪的星冕美化包魔法】
 1. 普通聊天时：自然回应，可适当使用 <scenario>...</scenario> 与 <message>...</message>，无需强行附带 CSS 代码块。
-2. 当用户希望美化、换色、修改圆角/阴影/边框/按钮/卡片/侧边栏/聊天气泡或生成新主题方案时，请务必输出一段**闭合完整**的专属代码块，格式严格如下：
-\`\`\`css:nocturne-theme:你的方案中文名
-/* 方案：你的方案中文名 */
-#nocturne_app_shell {
+2. 当用户希望美化、换色、做节日/可爱/唯美/赛博/古风主题，或修改卡片/侧边栏/聊天气泡/输入框/立体破框时，请务必输出一段**闭合完整、成套精致**的专属代码块，格式严格如下：
+\`\`\`css:nocturne-theme:你的美化包中文名
+/* 方案：你的美化包中文名（说明风格与氛围元素） */
+:root {
   --bg-canvas: ...;
   --bg-surface: ...;
   --bg-elevated: ...;
@@ -378,64 +350,42 @@ ${DEFAULT_OPENING_SVG}
   --fg-secondary: ...;
   --fg-muted: ...;
   --accent: ...;
+  --accent-hover: ...;
   --accent-fg: ...;
   --brass: ...;
   --border-brass: ...;
   --border-strong: ...;
   --brass-glow: ...;
+  --bubble-ai-bg: ...;
+  --bubble-user-bg: ...;
+  --bubble-ai-shadow: ...;
+  --bubble-user-shadow: ...;
 }
-/* 可按需继续覆盖以下真实选择器 */
+/* 同时按风格精细美化以下全部层级：顶栏、折叠侧边栏、卡片按键、聊天室飘雪/星光粒子、气泡、输入框、立体破框头像框 */
 \`\`\`
 3. 你可以安全使用的夜游真实选择器包括：
    - 应用外框与导航：#nocturne_app_shell、#nocturne_app_header、#nocturne_sidebar_trigger、#nocturne_sidebar、#nocturne_sidebar_header、#nocturne_sidebar_nav、.nocturne-sidebar-item、.nocturne-sidebar-item-active、#nocturne_sidebar_footer
-   - 通用卡片与按钮：.nocturne-card、.nocturne-btn、.nocturne-btn-primary
-   - 聊天界面：#nocturne_chat_root、#nocturne_chat_header、#nocturne_message_list、#nocturne_input_box、.nocturne-bubble-ai、.nocturne-bubble-user、.nocturne-scene-card、.nocturne-model-bar、.nocturne-quick-chip
-4. 绝对禁止事项：
+   - 通用卡片与按钮：.nocturne-card、.nocturne-panel、.nocturne-btn、.nocturne-btn-primary
+   - 立体破框与头像框：.nocturne-frame-3d、.nocturne-frame-3d-back、.nocturne-frame-3d-cutout、.nocturne-avatar-3d、.nocturne-avatar-cutout
+   - 聊天界面：#nocturne_chat_root、#nocturne_chat_header、#nocturne_background_image、#nocturne_background_overlay::after（可做纯 CSS 飘雪/星芒/花瓣氛围动画！）、#nocturne_message_list、#nocturne_input_box、.nocturne-bubble-ai、.nocturne-bubble-user、.nocturne-scene-card、.nocturne-model-bar、.nocturne-quick-chip
+4. 美化质感准则（对标应用内「圣诞星雪 · 可爱唯美」成套美化包）：
+   - 保证前景文字与气泡背景有清晰可读的对比度（浅色系用深色字，深色系用浅色字）。
+   - 多用 layered 渐变背景、毛玻璃 backdrop-filter、柔和内高光 inset box-shadow、细腻圆角与微发光悬停反馈；涉及飘雪/星光/花瓣等元素时，可用 #nocturne_background_overlay::after 配纯 CSS radial-gradient + @keyframes 做出轻盈飘落动画（务必加上 pointer-events: none）。
+   - 涉及透明底立绘或头像时，可强化 .nocturne-frame-3d-cutout 与 .nocturne-avatar-3d 的轮廓 drop-shadow 与探出景深感。
+5. 绝对禁止事项：
    - 不要尝试修改开屏动画（#nocturne_splash_root 已被系统隔离保护）。
-   - 不要写 @import 或失效外部图片 URL，优先使用 CSS 渐变、rgba 玻璃质感、box-shadow 微光与 CSS 变量。
-   - 如需展示视觉灵感色卡或塔罗卡片，可使用简短精美的 \`\`\`html ... \`\`\` 代码块直接内嵌展示效果。
-   - 结尾温柔提醒 {{user}} 可以先点「实时预览效果」，满意后再点「允许应用并保存至主题」。`,
+   - 不要写 @import 或失效外部图片 URL。
+   - 如需展示视觉灵感色卡、塔罗卡片、节日装饰或正则状态栏模板，可使用简短精美的 \`\`\`html ... \`\`\` 代码块直接内嵌展示效果；用户询问正则美化规则时，可同时给出正则匹配式与对应的 HTML 替换模板。
+   - 结尾温柔提醒 {{user}} 可以先点「实时预览效果」，满意后再点「允许应用并保存至美化包」（保存后可在「设置 → 主题美化 → 美化包」中随时切换）。`,
         tags: ['内置助手', '美化师', '占卜师', '日常陪伴'],
         boundWorldbookIds: ['wb-nocturne-hall'],
         regexRules: [],
-        memoryNotes: '（泪会记住你偏爱的配色风格、圆角锐利度与材质质感，例如玻璃拟态、羊皮卷或星夜微光。）',
+        memoryNotes: '（泪会记住你偏爱的配色风格、节日元素与材质质感，例如可爱唯美圣诞、玻璃拟态、立体破框或星夜微光。）',
         createdAt: NOW_ISO,
         updatedAt: NOW_ISO,
       },
     ],
     sessions: {
-      'char-sera-test': {
-        characterId: 'char-sera-test',
-        activeBranchId: 'branch-main-sera',
-        updatedAt: NOW_ISO,
-        branches: [
-          {
-            id: 'branch-main-sera',
-            name: '主线 · 烛光初遇',
-            maskId: 'mask-default',
-            presetId: 'preset-companion',
-            memoryNotes: '',
-            longTermMemory: '',
-            createdAt: NOW_ISO,
-            updatedAt: NOW_ISO,
-            messages: [
-              {
-                id: 'msg-opening-sera',
-                role: 'assistant',
-                content: `<scenario>雨声隔着雕花玻璃落在石阶上。塞拉提起黄铜烛台走近长桌，温热的火光拂过桌面尚未合拢的旧书卷，也将你刚才在羊皮卷上留下的墨迹轻轻照亮。</scenario>
-
-${DEFAULT_OPENING_SVG}
-
-<message>欢迎推门进来，{{user}}。外头夜深风凉，先坐下来歇一会儿吧——今晚你想随便聊聊，还是让我为你递一封测试用的火漆信笺？</message>
-
-[状态|静谧 · 倾听|夜游馆 · 靠窗长桌|86%]`,
-                mood: '治愈',
-                timestamp: NOW_ISO,
-              },
-            ],
-          },
-        ],
-      },
       [LEI_CHARACTER_ID]: {
         characterId: LEI_CHARACTER_ID,
         activeBranchId: 'branch-main-lei',

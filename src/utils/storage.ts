@@ -292,7 +292,8 @@ function mergeWithDefaults(
       ? input.voiceProfiles
       : fallback.voiceProfiles;
 
-  const baseChars = Array.isArray(input.characters) ? input.characters : fallback.characters;
+  const rawChars = Array.isArray(input.characters) ? input.characters : fallback.characters;
+  const baseChars = rawChars.filter((c) => c.id !== 'char-sera-test');
   const leiDismissed = Boolean(input.profile?.leiDismissed);
   const defaultLeiChar = fallback.characters.find((c) => c.id === 'char-lei-beautify');
   const shouldInjectLei =
@@ -302,7 +303,8 @@ function mergeWithDefaults(
   const mergedCharacters = shouldInjectLei && defaultLeiChar
     ? [defaultLeiChar, ...baseChars]
     : baseChars;
-  const mergedSessions = normalizeSessions(input.sessions, fallback);
+  const mergedSessions = { ...normalizeSessions(input.sessions, fallback) };
+  delete mergedSessions['char-sera-test'];
   if (shouldInjectLei && fallback.sessions['char-lei-beautify'] && !mergedSessions['char-lei-beautify']) {
     mergedSessions['char-lei-beautify'] = fallback.sessions['char-lei-beautify'];
   }

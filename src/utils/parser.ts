@@ -4,7 +4,7 @@ import type { ParsedSegment, RegexRule, WorldbookEntry } from '../types/nocturne
 export function interpolateMacros(text: string, userName: string, charName: string): string {
   return text
     .replaceAll('{{user}}', userName || '旅人')
-    .replaceAll('{{char}}', charName || '守烛人');
+    .replaceAll('{{char}}', charName || '角色');
 }
 
 export interface RegexApplyResult {

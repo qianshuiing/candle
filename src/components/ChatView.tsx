@@ -1390,7 +1390,9 @@ export function ChatView({
               alt={character.name}
               referrerPolicy="no-referrer"
               onError={() => setAvatarFailed(true)}
-              className="nocturne-chat-avatar w-8 h-8 rounded-full object-cover object-top border shrink-0"
+              className={`nocturne-chat-avatar nocturne-avatar-3d w-8 h-8 rounded-full object-cover object-top shrink-0 ${
+                character.avatarPopout3d ? 'nocturne-avatar-cutout' : ''
+              }`}
               style={{ borderColor: 'var(--border-strong)' }}
             />
           ) : (
@@ -1578,7 +1580,9 @@ export function ChatView({
                         src={character.avatarUrl}
                         alt=""
                         referrerPolicy="no-referrer"
-                        className="nocturne-message-avatar w-5 h-5 rounded-full object-cover object-top border shrink-0"
+                        className={`nocturne-message-avatar nocturne-avatar-3d w-5 h-5 rounded-full object-cover object-top shrink-0 ${
+                          character.avatarPopout3d ? 'nocturne-avatar-cutout' : ''
+                        }`}
                         style={{ borderColor: 'var(--border-brass)' }}
                       />
                     ) : (
@@ -2017,7 +2021,7 @@ export function ChatView({
                                     onClick={() => {
                                       const finalName = displayName.trim() || scheme.name;
                                       onSaveThemeScheme?.(finalName, scheme.css);
-                                      showToast(`已将「${finalName}」保存至主题方案并启用`);
+                                      showToast(`已将「${finalName}」保存至美化包并启用`);
                                     }}
                                     className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-lg cursor-pointer transition-opacity hover:opacity-90"
                                     style={{
@@ -2027,7 +2031,7 @@ export function ChatView({
                                     }}
                                   >
                                     <Check size={12} />
-                                    <span>允许应用并保存至主题</span>
+                                    <span>允许应用并保存至美化包</span>
                                   </button>
                                 </div>
                               </div>

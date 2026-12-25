@@ -331,11 +331,11 @@ export function ApiEndpointsPanel({
                     setSaveNotice('');
                     setView({ kind: 'purpose', purpose: meta.id });
                   }}
-                  className="group nocturne-panel rounded-xl p-5 text-left flex flex-col justify-between gap-4 transition-transform duration-200 hover:-translate-y-0.5 cursor-pointer"
+                  className="group nocturne-panel nocturne-feature-card rounded-xl p-5 text-left flex flex-col justify-between gap-4 transition-transform duration-200 hover:-translate-y-0.5 cursor-pointer"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <span
-                      className="w-10 h-10 rounded-lg flex items-center justify-center shrink-0 border"
+                      className="nocturne-feature-card-icon w-10 h-10 rounded-lg flex items-center justify-center shrink-0 border"
                       style={{
                         backgroundColor: 'var(--brass-glow)',
                         color: 'var(--brass)',
@@ -389,7 +389,7 @@ export function ApiEndpointsPanel({
             <button
               type="button"
               onClick={handleAddEndpoint}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg border shrink-0 cursor-pointer hover:opacity-90"
+              className="nocturne-btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg border shrink-0 cursor-pointer hover:opacity-90"
               style={{
                 borderColor: 'var(--border-brass)',
                 backgroundColor: 'var(--brass-glow)',

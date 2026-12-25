@@ -2,8 +2,13 @@ import {
   ArrowLeft,
   ArrowRight,
   BookOpen,
+  Check,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Download,
+  FolderInput,
+  GripVertical,
   Link2,
   Lock,
   LockOpen,
@@ -13,9 +18,11 @@ import {
   Search,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_WORLDBOOK_SYSTEM_RULE } from '../data/defaults';
+import { reorderArrayById, useLongPressReorder } from '../hooks/useLongPressReorder';
 import type {
   WorldbookBook,
   WorldbookEntry,
@@ -23,7 +30,12 @@ import type {
 } from '../types/nocturne';
 import { matchWorldbookEntriesDetailed } from '../utils/parser';
 import { downloadJsonFile, generateId } from '../utils/storage';
-import { exportWorldbookToTavern, importWorldbookFromJson } from '../utils/tavernAssets';
+import {
+  exportAllWorldbooksToBundle,
+  exportAllWorldbooksToTavern,
+  exportWorldbookToTavern,
+  importWorldbooksFromJson,
+} from '../utils/tavernAssets';
 
 interface WorldbookViewProps {
   books: WorldbookBook[];
@@ -60,9 +72,27 @@ export function WorldbookView({ books, entries, onBack, onChange }: WorldbookVie
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'constant' | 'rumor' | 'restricted' | 'disabled'>('all');
   const [testInput, setTestInput] = useState('今晚推门走进夜游馆，看见黄铜烛台的火光摇曳。');
+  const [showTestPanel, setShowTestPanel] = useState(false);
+  const [keywordDraft, setKeywordDraft] = useState('');
+  const [refQuery, setRefQuery] = useState('');
   const [notice, setNotice] = useState('');
+  const [savedFlash, setSavedFlash] = useState(false);
   const [confirmDeleteBookId, setConfirmDeleteBookId] = useState<string>('');
+  const [confirmDeleteEntryId, setConfirmDeleteEntryId] = useState<string>('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const savedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (savedTimerRef.current) window.clearTimeout(savedTimerRef.current);
+    };
+  }, []);
+
+  const flashSaved = () => {
+    setSavedFlash(true);
+    if (savedTimerRef.current) window.clearTimeout(savedTimerRef.current);
+    savedTimerRef.current = window.setTimeout(() => setSavedFlash(false), 1400);
+  };
 
   const activeBook = books.find((b) => b.id === activeBookId) || null;
 
@@ -96,14 +126,25 @@ export function WorldbookView({ books, entries, onBack, onChange }: WorldbookVie
     return matchWorldbookEntriesDetailed(entries, testInput, undefined, books);
   }, [entries, testInput, books]);
 
+  const categorySuggestions = useMemo(() => {
+    const preset = ['场景背景', '人物档案', '组织势力', '世界规则', '物品器物', '剧情秘密'];
+    const set = new Set<string>(preset);
+    for (const e of entries) {
+      if (e.category.trim()) set.add(e.category.trim());
+    }
+    return Array.from(set);
+  }, [entries]);
+
   const openBook = (book: WorldbookBook) => {
     setActiveBookId(book.id);
     setBookTab('entries');
     setQuery('');
+    setRefQuery('');
+    setKeywordDraft('');
     setStatusFilter('all');
-    const first = entries.find((e) => e.bookId === book.id);
-    setSelectedEntryId(first?.id || '');
+    setSelectedEntryId('');
     setConfirmDeleteBookId('');
+    setConfirmDeleteEntryId('');
     setNotice('');
   };
 
@@ -127,6 +168,7 @@ export function WorldbookView({ books, entries, onBack, onChange }: WorldbookVie
       books.map((b) => (b.id === bookId ? { ...b, ...patch, updatedAt: now } : b)),
       entries
     );
+    flashSaved();
   };
 
   const handleDeleteBook = (bookId: string) => {
@@ -194,36 +236,66 @@ export function WorldbookView({ books, entries, onBack, onChange }: WorldbookVie
     setNotice(`已复制条目「${copied.title}」。`);
   };
 
-  const handleImportBook = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
+  const handleExportAllBundle = () => {
+    if (books.length === 0) return;
+    downloadJsonFile(
+      `nocturne-worldbooks-all-${books.length}.json`,
+      exportAllWorldbooksToBundle(books, entries)
+    );
+    setNotice(`已全量导出 ${books.length} 册世界书（共 ${entries.length} 条，夜游原生 JSON）。`);
+  };
+
+  const handleExportAllTavern = () => {
+    if (books.length === 0) return;
+    downloadJsonFile(
+      `tavern-worldinfo-all-${books.length}.json`,
+      exportAllWorldbooksToTavern(books, entries)
+    );
+    setNotice(`已全量导出 ${books.length} 册世界书（共 ${entries.length} 条，Tavern 兼容 JSON）。`);
+  };
+
+  const handleImportBooks = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+
+    const importedBooks: WorldbookBook[] = [];
+    const importedEntries: WorldbookEntry[] = [];
+    const labels = new Set<string>();
+    const errors: string[] = [];
+
+    for (const file of files) {
       try {
-        const parsed = JSON.parse(String(reader.result || '{}'));
-        const { book: importedBook, entries: importedEntries, formatLabel } =
-          importWorldbookFromJson(parsed);
-        onChange([importedBook, ...books], [...importedEntries, ...entries]);
-        setNotice(
-          `已导入 ${formatLabel}「${importedBook.name}」（共 ${importedEntries.length} 条）。`
-        );
+        const text = await file.text();
+        const parsed = JSON.parse(text) as unknown;
+        const fallbackName = file.name.replace(/\.json$/i, '') || '导入世界书';
+        const res = importWorldbooksFromJson(parsed, fallbackName);
+        importedBooks.push(...res.books);
+        importedEntries.push(...res.entries);
+        labels.add(res.formatLabel);
       } catch (err) {
-        setNotice(
-          `导入失败：${err instanceof Error ? err.message : 'JSON 解析失败，请确认文件未损坏。'}`
+        errors.push(
+          `${file.name}：${err instanceof Error ? err.message : 'JSON 解析失败'}`
         );
       }
-    };
-    reader.readAsText(file);
+    }
+
+    if (importedBooks.length > 0) {
+      onChange([...importedBooks, ...books], [...importedEntries, ...entries]);
+      const summary = `已导入 ${Array.from(labels).join(' / ')}：新增 ${importedBooks.length} 册、共 ${importedEntries.length} 条。`;
+      setNotice(errors.length > 0 ? `${summary}（部分失败：${errors.join('；')}）` : summary);
+    } else if (errors.length > 0) {
+      setNotice(`导入失败：${errors.join('；')}`);
+    }
     e.target.value = '';
   };
 
-  const handleAddEntry = () => {
+  const handleAddEntry = (position: 'start' | 'end' = 'start') => {
     if (!activeBook) return;
     const now = new Date().toISOString();
     const created: WorldbookEntry = {
       id: generateId('wb'),
       bookId: activeBook.id,
-      title: '新设定条目',
+      title: position === 'end' ? `新设定条目 ${bookEntries.length + 1}` : '新设定条目',
       category: '背景资料',
       keywords: ['关键词'],
       constant: false,
@@ -237,20 +309,86 @@ export function WorldbookView({ books, entries, onBack, onChange }: WorldbookVie
       enabled: true,
       updatedAt: now,
     };
-    onChange(books, [created, ...entries]);
+    const nextEntries = position === 'end' ? [...entries, created] : [created, ...entries];
+    onChange(books, nextEntries);
     setSelectedEntryId(created.id);
+    setConfirmDeleteEntryId('');
+    setKeywordDraft('');
     setBookTab('entries');
+  };
+
+  const canReorderEntries =
+    Boolean(activeBook) && !query.trim() && statusFilter === 'all' && filteredEntries.length > 1;
+
+  const entryReorder = useLongPressReorder({
+    enabled: canReorderEntries,
+    onReorder: (fromId, toId, position) => {
+      const next = reorderArrayById(entries, fromId, toId, position);
+      if (next !== entries) {
+        onChange(books, next);
+        flashSaved();
+      }
+    },
+  });
+
+  const updateEntryById = (entryId: string, patch: Partial<WorldbookEntry>) => {
+    const now = new Date().toISOString();
+    onChange(
+      books,
+      entries.map((e) => (e.id === entryId ? { ...e, ...patch, updatedAt: now } : e))
+    );
+    flashSaved();
   };
 
   const updateSelectedEntry = (patch: Partial<WorldbookEntry>) => {
     if (!selectedEntry) return;
+    updateEntryById(selectedEntry.id, patch);
+  };
+
+  const handleBulkToggleEnabled = (targetEnabled: boolean) => {
+    if (filteredEntries.length === 0) return;
+    const targetIds = new Set(filteredEntries.map((e) => e.id));
     const now = new Date().toISOString();
     onChange(
       books,
       entries.map((e) =>
-        e.id === selectedEntry.id ? { ...e, ...patch, updatedAt: now } : e
+        targetIds.has(e.id) ? { ...e, enabled: targetEnabled, updatedAt: now } : e
       )
     );
+    flashSaved();
+    setNotice(
+      `已${targetEnabled ? '启用' : '停用'}当前筛选的 ${filteredEntries.length} 条条目。`
+    );
+  };
+
+  const handleAddKeywordsFromText = (raw: string) => {
+    if (!selectedEntry) return;
+    const incoming = raw
+      .split(/[，,;\n]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (incoming.length === 0) return;
+    const merged = Array.from(new Set([...selectedEntry.keywords, ...incoming]));
+    updateSelectedEntry({ keywords: merged });
+    setKeywordDraft('');
+  };
+
+  const handleRemoveKeyword = (kw: string) => {
+    if (!selectedEntry) return;
+    updateSelectedEntry({
+      keywords: selectedEntry.keywords.filter((item) => item !== kw),
+    });
+  };
+
+  const handleMoveEntryToBook = (entryId: string, targetBookId: string) => {
+    if (!targetBookId || targetBookId === activeBook?.id) return;
+    const targetBook = books.find((b) => b.id === targetBookId);
+    updateEntryById(entryId, { bookId: targetBookId });
+    const nextInCurrent = entries.find(
+      (e) => e.bookId === activeBook?.id && e.id !== entryId
+    );
+    setSelectedEntryId(nextInCurrent?.id || '');
+    setNotice(`已将条目移动至「${targetBook?.name || '目标书册'}」。`);
   };
 
   const handleDeleteEntry = (id: string) => {
@@ -261,10 +399,12 @@ export function WorldbookView({ books, entries, onBack, onChange }: WorldbookVie
         referencedIds: (e.referencedIds || []).filter((rid) => rid !== id),
       }));
     onChange(books, nextEntries);
+    setConfirmDeleteEntryId('');
     if (selectedEntryId === id) {
       const nextInBook = nextEntries.find((e) => e.bookId === activeBook?.id);
       setSelectedEntryId(nextInBook?.id || '');
     }
+    setNotice('已删除该条目。');
   };
 
   const toggleReferencedId = (targetId: string) => {
@@ -299,31 +439,68 @@ export function WorldbookView({ books, entries, onBack, onChange }: WorldbookVie
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div
+            className="nocturne-tab-group inline-flex flex-wrap items-center gap-1.5 p-1 rounded-lg border"
+            style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-brass)' }}
+          >
             <input
               ref={fileInputRef}
               type="file"
               accept="application/json,.json"
-              onChange={handleImportBook}
-              className="hidden"
+              multiple
+              onChange={(e) => void handleImportBooks(e)}
+              className="sr-only"
             />
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="nocturne-btn inline-flex items-center gap-1.5 px-3.5 py-2 text-xs rounded-lg border whitespace-nowrap shrink-0 cursor-pointer"
+              className="nocturne-tab-btn inline-flex items-center gap-1.5 px-3 py-2 text-xs rounded-md border whitespace-nowrap shrink-0 cursor-pointer"
               style={{
                 borderColor: 'var(--border-brass)',
                 backgroundColor: 'var(--bg-surface)',
                 color: 'var(--fg-primary)',
               }}
+              title="支持一次导入多个 JSON：夜游单本/全量包、Tavern World Info 单本/合集"
             >
               <Upload size={13} />
-              <span>导入书册（酒馆/夜游）</span>
+              <span>导入 JSON（单本/全量）</span>
             </button>
+            {books.length > 0 && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleExportAllTavern}
+                  className="nocturne-tab-btn inline-flex items-center gap-1.5 px-3 py-2 text-xs rounded-md border whitespace-nowrap shrink-0 cursor-pointer"
+                  style={{
+                    borderColor: 'var(--border-brass)',
+                    backgroundColor: 'var(--bg-surface)',
+                    color: 'var(--brass)',
+                  }}
+                  title="将全部世界书合并导出为 Tavern World Info 兼容 JSON"
+                >
+                  <Download size={13} />
+                  <span>全量酒馆 JSON</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportAllBundle}
+                  className="nocturne-tab-btn inline-flex items-center gap-1.5 px-3 py-2 text-xs rounded-md border whitespace-nowrap shrink-0 cursor-pointer"
+                  style={{
+                    borderColor: 'var(--border-brass)',
+                    backgroundColor: 'var(--bg-surface)',
+                    color: 'var(--fg-secondary)',
+                  }}
+                  title="将全部世界书无损导出为夜游原生 JSON 合集"
+                >
+                  <Download size={13} />
+                  <span>全量夜游 JSON</span>
+                </button>
+              </>
+            )}
             <button
               type="button"
               onClick={handleCreateBook}
-              className="nocturne-btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+              className="nocturne-tab-btn nocturne-tab-btn-active inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-md whitespace-nowrap shrink-0 cursor-pointer"
               style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
             >
               <Plus size={14} />
@@ -382,12 +559,12 @@ export function WorldbookView({ books, entries, onBack, onChange }: WorldbookVie
               return (
                 <div
                   key={book.id}
-                  className="group nocturne-panel nocturne-card rounded-xl p-5 sm:p-6 flex flex-col justify-between gap-5 transition-transform duration-200 hover:-translate-y-0.5"
+                  className="group nocturne-panel nocturne-card nocturne-feature-card relative overflow-hidden rounded-xl p-5 sm:p-6 flex flex-col justify-between gap-5 transition-transform duration-200 hover:-translate-y-0.5"
                 >
-                  <div className="flex items-start justify-between gap-3">
+                  <div className="relative z-10 flex items-start justify-between gap-3">
                     <div className="flex items-start gap-3 min-w-0">
                       <div
-                        className="w-10 h-10 rounded-lg flex items-center justify-center shrink-0"
+                        className="nocturne-feature-card-icon w-10 h-10 rounded-lg flex items-center justify-center shrink-0"
                         style={{
                           backgroundColor: 'var(--brass-glow)',
                           color: 'var(--brass)',
@@ -451,12 +628,22 @@ export function WorldbookView({ books, entries, onBack, onChange }: WorldbookVie
                       <button
                         type="button"
                         onClick={() => handleExportTavernBook(book)}
-                        title="导出酒馆 World Info JSON"
+                        title="导出单本酒馆 World Info JSON"
+                        className="px-2 py-1 text-[11px] rounded border inline-flex items-center gap-1 cursor-pointer"
+                        style={{ borderColor: 'var(--border-brass)', color: 'var(--brass)' }}
+                      >
+                        <Download size={11} />
+                        <span>酒馆</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleExportBook(book)}
+                        title="导出单本夜游原生 JSON"
                         className="px-2 py-1 text-[11px] rounded border inline-flex items-center gap-1 cursor-pointer"
                         style={{ borderColor: 'var(--border-brass)', color: 'var(--fg-secondary)' }}
                       >
                         <Download size={11} />
-                        <span>酒馆</span>
+                        <span>夜游</span>
                       </button>
                       <button
                         type="button"
@@ -521,6 +708,19 @@ export function WorldbookView({ books, entries, onBack, onChange }: WorldbookVie
               />
               <span>{activeBook.enabled ? '整册启用' : '整册停用'}</span>
             </label>
+            {savedFlash && (
+              <span
+                className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full"
+                style={{
+                  backgroundColor: 'var(--bg-elevated)',
+                  color: 'var(--success)',
+                  border: '1px solid var(--border-brass)',
+                }}
+              >
+                <Check size={11} />
+                <span>已自动保存</span>
+              </span>
+            )}
           </div>
           <input
             type="text"
@@ -532,11 +732,14 @@ export function WorldbookView({ books, entries, onBack, onChange }: WorldbookVie
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div
+          className="nocturne-tab-group inline-flex flex-wrap items-center gap-1.5 p-1 rounded-lg border shrink-0"
+          style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-brass)' }}
+        >
           <button
             type="button"
             onClick={() => handleDuplicateBook(activeBook)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs rounded-lg border cursor-pointer"
+            className="nocturne-tab-btn inline-flex items-center gap-1.5 px-3 py-2 text-xs rounded-md border cursor-pointer"
             style={{
               borderColor: 'var(--border-brass)',
               backgroundColor: 'var(--bg-surface)',
@@ -549,7 +752,7 @@ export function WorldbookView({ books, entries, onBack, onChange }: WorldbookVie
           <button
             type="button"
             onClick={() => handleExportTavernBook(activeBook)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs rounded-lg border cursor-pointer"
+            className="nocturne-tab-btn inline-flex items-center gap-1.5 px-3 py-2 text-xs rounded-md border cursor-pointer"
             style={{
               borderColor: 'var(--border-brass)',
               backgroundColor: 'var(--bg-surface)',
@@ -562,7 +765,7 @@ export function WorldbookView({ books, entries, onBack, onChange }: WorldbookVie
           <button
             type="button"
             onClick={() => handleExportBook(activeBook)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs rounded-lg border cursor-pointer"
+            className="nocturne-tab-btn inline-flex items-center gap-1.5 px-3 py-2 text-xs rounded-md border cursor-pointer"
             style={{
               borderColor: 'var(--border-brass)',
               backgroundColor: 'var(--bg-surface)',
@@ -578,7 +781,7 @@ export function WorldbookView({ books, entries, onBack, onChange }: WorldbookVie
               <button
                 type="button"
                 onClick={() => handleDeleteBook(activeBook.id)}
-                className="px-3 py-2 text-xs rounded-lg cursor-pointer"
+                className="nocturne-tab-btn px-3 py-2 text-xs rounded-md cursor-pointer"
                 style={{ backgroundColor: 'var(--danger)', color: '#fff' }}
               >
                 确认删除
@@ -586,7 +789,7 @@ export function WorldbookView({ books, entries, onBack, onChange }: WorldbookVie
               <button
                 type="button"
                 onClick={() => setConfirmDeleteBookId('')}
-                className="px-2.5 py-2 text-xs rounded-lg border cursor-pointer"
+                className="nocturne-tab-btn px-2.5 py-2 text-xs rounded-md border cursor-pointer"
                 style={{ borderColor: 'var(--border-brass)', color: 'var(--fg-secondary)' }}
               >
                 取消
@@ -596,7 +799,7 @@ export function WorldbookView({ books, entries, onBack, onChange }: WorldbookVie
             <button
               type="button"
               onClick={() => setConfirmDeleteBookId(activeBook.id)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs rounded-lg border cursor-pointer"
+              className="nocturne-tab-btn inline-flex items-center gap-1.5 px-3 py-2 text-xs rounded-md border cursor-pointer"
               style={{
                 borderColor: 'var(--border-brass)',
                 backgroundColor: 'var(--bg-surface)',
@@ -610,8 +813,8 @@ export function WorldbookView({ books, entries, onBack, onChange }: WorldbookVie
 
           <button
             type="button"
-            onClick={handleAddEntry}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-lg whitespace-nowrap cursor-pointer"
+            onClick={() => handleAddEntry('start')}
+            className="nocturne-tab-btn nocturne-tab-btn-active inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-md whitespace-nowrap cursor-pointer"
             style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
           >
             <Plus size={14} />
@@ -643,13 +846,15 @@ export function WorldbookView({ books, entries, onBack, onChange }: WorldbookVie
 
       {/* 切换栏：条目管理 / 总说明 */}
       <div
-        className="inline-flex items-center gap-1 p-1 rounded-lg border mb-6"
+        className="nocturne-tab-group inline-flex flex-wrap items-center gap-1 p-1 rounded-lg border mb-6"
         style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-brass)' }}
       >
         <button
           type="button"
           onClick={() => setBookTab('entries')}
-          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs rounded-md transition-colors cursor-pointer"
+          className={`nocturne-tab-btn ${
+            bookTab === 'entries' ? 'nocturne-tab-btn-active ' : ''
+          }inline-flex items-center gap-1.5 px-4 py-2 text-xs rounded-md transition-colors cursor-pointer`}
           style={{
             backgroundColor: bookTab === 'entries' ? 'var(--bg-elevated)' : 'transparent',
             color: bookTab === 'entries' ? 'var(--fg-primary)' : 'var(--fg-muted)',
@@ -661,7 +866,9 @@ export function WorldbookView({ books, entries, onBack, onChange }: WorldbookVie
         <button
           type="button"
           onClick={() => setBookTab('rule')}
-          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs rounded-md transition-colors cursor-pointer"
+          className={`nocturne-tab-btn ${
+            bookTab === 'rule' ? 'nocturne-tab-btn-active ' : ''
+          }inline-flex items-center gap-1.5 px-4 py-2 text-xs rounded-md transition-colors cursor-pointer`}
           style={{
             backgroundColor: bookTab === 'rule' ? 'var(--bg-elevated)' : 'transparent',
             color: bookTab === 'rule' ? 'var(--fg-primary)' : 'var(--fg-muted)',
@@ -763,73 +970,95 @@ export function WorldbookView({ books, entries, onBack, onChange }: WorldbookVie
       ) : (
         /* 子视图 B：条目管理与实时调用测试 */
         <>
-          {/* 实时调用测试条 */}
-          <div className="nocturne-panel rounded-xl p-4 sm:p-5 mb-6">
-            <label className="block text-xs mb-2" style={{ color: 'var(--brass)' }}>
-              调用测试（模拟对话文本，查看按需命中、引用连带与受限拦截情况）
-            </label>
-            <input
-              type="text"
-              value={testInput}
-              onChange={(e) => setTestInput(e.target.value)}
-              placeholder="输入一段测试对话..."
-              className="w-full px-3.5 py-2.5 text-sm rounded-lg outline-none border"
-              style={{
-                backgroundColor: 'var(--bg-input)',
-                borderColor: 'var(--border-brass)',
-                color: 'var(--fg-primary)',
-              }}
-            />
-            <div className="mt-2.5 flex flex-col gap-1 text-xs" style={{ color: 'var(--fg-muted)' }}>
-              <p>
-                命中生效 {testResult.matched.length} 条：
-                {testResult.matched.length > 0
-                  ? testResult.matched
-                      .map((m) => {
-                        const r = testResult.reasons[m.id];
-                        const tag =
-                          r?.reason === 'constant'
-                            ? '常驻'
-                            : r?.reason === 'referenced'
-                            ? `引用自「${r.referencedByTitle}」`
-                            : `关键词:${r?.matchedKeywords?.join('/')}`;
-                        return `「${m.title}」(${tag})`;
-                      })
-                      .join(' · ')
-                  : '无匹配条目'}
-              </p>
-              {testResult.blockedRestricted.length > 0 && (
-                <p style={{ color: 'var(--danger)' }}>
-                  已拦截未解锁受限条目 {testResult.blockedRestricted.length} 条：
-                  {testResult.blockedRestricted.map((b) => `「${b.title}」`).join(' · ')}
-                </p>
-              )}
-            </div>
+          {/* 可折叠实时调用测试条 */}
+          <div className="nocturne-panel rounded-xl mb-5 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowTestPanel((v) => !v)}
+              className="w-full px-4 sm:px-5 py-3 flex items-center justify-between gap-3 text-left cursor-pointer hover:opacity-90"
+            >
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <span className="text-xs font-medium" style={{ color: 'var(--brass)' }}>
+                  调用测试模拟器
+                </span>
+                <span className="text-[11px]" style={{ color: 'var(--fg-muted)' }}>
+                  当前模拟命中 {testResult.matched.length} 条
+                  {testResult.blockedRestricted.length > 0
+                    ? ` · 拦截受限 ${testResult.blockedRestricted.length} 条`
+                    : ''}
+                </span>
+              </div>
+              <span className="inline-flex items-center gap-1 text-[11px] shrink-0" style={{ color: 'var(--fg-secondary)' }}>
+                <span>{showTestPanel ? '收起' : '展开测试'}</span>
+                {showTestPanel ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+              </span>
+            </button>
+            {showTestPanel && (
+              <div className="px-4 sm:px-5 pb-4 pt-1 border-t" style={{ borderColor: 'var(--border-brass)' }}>
+                <input
+                  type="text"
+                  value={testInput}
+                  onChange={(e) => setTestInput(e.target.value)}
+                  placeholder="输入一段模拟对话文本，查看按需命中、引用连带与受限拦截情况..."
+                  className="w-full px-3.5 py-2.5 text-sm rounded-lg outline-none border mt-2"
+                  style={{
+                    backgroundColor: 'var(--bg-input)',
+                    borderColor: 'var(--border-brass)',
+                    color: 'var(--fg-primary)',
+                  }}
+                />
+                <div className="mt-2.5 flex flex-col gap-1 text-xs" style={{ color: 'var(--fg-muted)' }}>
+                  <p>
+                    命中生效 {testResult.matched.length} 条：
+                    {testResult.matched.length > 0
+                      ? testResult.matched
+                          .map((m) => {
+                            const r = testResult.reasons[m.id];
+                            const tag =
+                              r?.reason === 'constant'
+                                ? '常驻'
+                                : r?.reason === 'referenced'
+                                ? `引用自「${r.referencedByTitle}」`
+                                : `关键词:${r?.matchedKeywords?.join('/')}`;
+                            return `「${m.title}」(${tag})`;
+                          })
+                          .join(' · ')
+                      : '无匹配条目'}
+                  </p>
+                  {testResult.blockedRestricted.length > 0 && (
+                    <p style={{ color: 'var(--danger)' }}>
+                      已拦截未解锁受限条目 {testResult.blockedRestricted.length} 条：
+                      {testResult.blockedRestricted.map((b) => `「${b.title}」`).join(' · ')}
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
-            {/* 左侧条目卡片列表 */}
-            <div className="lg:col-span-5 flex flex-col gap-3">
-              <div className="flex flex-col gap-2">
-                <div className="relative">
-                  <Search
-                    size={14}
-                    className="absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                    style={{ color: 'var(--fg-muted)' }}
-                  />
-                  <input
-                    type="text"
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    placeholder="筛选标题、分类、关键词或知晓范围"
-                    className="w-full pl-9 pr-3.5 py-2 text-xs rounded-lg border outline-none"
-                    style={{
-                      backgroundColor: 'var(--bg-surface)',
-                      borderColor: 'var(--border-brass)',
-                      color: 'var(--fg-primary)',
-                    }}
-                  />
-                </div>
+          <div className="flex flex-col gap-3">
+            {/* 筛选与批量操作工具栏 */}
+            <div className="flex flex-col gap-2">
+              <div className="relative">
+                <Search
+                  size={14}
+                  className="absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                  style={{ color: 'var(--fg-muted)' }}
+                />
+                <input
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="筛选标题、分类、关键词或知晓范围"
+                  className="w-full pl-9 pr-3.5 py-2 text-xs rounded-lg border outline-none"
+                  style={{
+                    backgroundColor: 'var(--bg-surface)',
+                    borderColor: 'var(--border-brass)',
+                    color: 'var(--fg-primary)',
+                  }}
+                />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap gap-1.5">
                   {(
                     [
@@ -858,429 +1087,746 @@ export function WorldbookView({ books, entries, onBack, onChange }: WorldbookVie
                     </button>
                   ))}
                 </div>
-              </div>
-
-              {filteredEntries.length === 0 ? (
-                <div className="nocturne-panel rounded-xl p-8 text-center">
-                  <BookOpen
-                    size={22}
-                    className="mx-auto mb-2 opacity-50"
-                    style={{ color: 'var(--brass)' }}
-                  />
-                  <p className="text-xs" style={{ color: 'var(--fg-secondary)' }}>
-                    当前筛选下暂无条目
-                  </p>
+                <div className="flex items-center gap-2 text-[11px]">
+                  {selectedEntry && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedEntryId('');
+                        setConfirmDeleteEntryId('');
+                      }}
+                      className="px-2 py-0.5 rounded border hover:opacity-85 cursor-pointer"
+                      style={{ borderColor: 'var(--border-brass)', color: 'var(--brass)' }}
+                    >
+                      收起当前
+                    </button>
+                  )}
+                  {filteredEntries.length > 0 && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleBulkToggleEnabled(true)}
+                        className="px-2 py-0.5 rounded border hover:opacity-85 cursor-pointer"
+                        style={{ borderColor: 'var(--border-brass)', color: 'var(--success)' }}
+                      >
+                        全开
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleBulkToggleEnabled(false)}
+                        className="px-2 py-0.5 rounded border hover:opacity-85 cursor-pointer"
+                        style={{ borderColor: 'var(--border-brass)', color: 'var(--fg-muted)' }}
+                      >
+                        全关
+                      </button>
+                    </>
+                  )}
                 </div>
-              ) : (
-                filteredEntries.map((entry) => {
-                  const active = entry.id === selectedEntryId;
+              </div>
+            </div>
+
+            {filteredEntries.length > 0 && (
+              <p className="text-[11px] px-1" style={{ color: 'var(--fg-muted)' }}>
+                点击条目即可直接展开修改
+                {filteredEntries.length > 1
+                  ? canReorderEntries
+                    ? ' · 长按条目或拖动左侧手柄可移动调整顺序'
+                    : ' · 清空搜索与筛选后可长按拖拽调整顺序'
+                  : ''}
+              </p>
+            )}
+
+            <datalist id="nocturne-wb-categories">
+              {categorySuggestions.map((cat) => (
+                <option key={cat} value={cat} />
+              ))}
+            </datalist>
+
+            {filteredEntries.length === 0 ? (
+              <div className="nocturne-panel rounded-xl p-8 text-center">
+                <BookOpen
+                  size={22}
+                  className="mx-auto mb-2 opacity-50"
+                  style={{ color: 'var(--brass)' }}
+                />
+                <p className="text-xs" style={{ color: 'var(--fg-secondary)' }}>
+                  当前筛选下暂无条目
+                </p>
+              </div>
+            ) : (
+              <div ref={entryReorder.containerRef} className="flex flex-col gap-3">
+                {filteredEntries.map((entry) => {
+                  const isExpanded = entry.id === selectedEntryId;
                   const reason = testResult.reasons[entry.id];
                   const blocked = testResult.blockedRestricted.some((b) => b.id === entry.id);
                   const st = entry.status || 'fact';
                   const stMeta = STATUS_META[st];
+                  const isDraggingThis = entryReorder.draggingId === entry.id;
+                  const isOverBefore =
+                    entryReorder.isDragging &&
+                    entryReorder.overId === entry.id &&
+                    entryReorder.draggingId !== entry.id &&
+                    entryReorder.dropPosition === 'before';
+                  const isOverAfter =
+                    entryReorder.isDragging &&
+                    entryReorder.overId === entry.id &&
+                    entryReorder.draggingId !== entry.id &&
+                    entryReorder.dropPosition === 'after';
 
                   return (
-                    <button
-                      key={entry.id}
-                      type="button"
-                      onClick={() => setSelectedEntryId(entry.id)}
-                      className="text-left rounded-xl p-4 border transition-colors cursor-pointer"
-                      style={{
-                        backgroundColor: active ? 'var(--bg-elevated)' : 'var(--bg-surface)',
-                        borderColor: active ? 'var(--accent)' : 'var(--border-brass)',
-                      }}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <h3
-                          className="font-display text-sm font-semibold inline-flex items-center gap-1.5"
-                          style={{ color: 'var(--fg-primary)' }}
-                        >
-                          {st === 'restricted' &&
-                            (entry.unlocked ? (
-                              <LockOpen size={12} style={{ color: 'var(--success)' }} />
-                            ) : (
-                              <Lock size={12} style={{ color: 'var(--danger)' }} />
-                            ))}
-                          <span>{entry.title}</span>
-                        </h3>
-                        <span
-                          className="text-[11px] whitespace-nowrap shrink-0"
-                          style={{
-                            color: !entry.enabled || !activeBook.enabled
-                              ? 'var(--fg-muted)'
-                              : blocked
-                              ? 'var(--danger)'
-                              : reason
-                              ? 'var(--success)'
-                              : 'var(--fg-muted)',
-                          }}
-                        >
-                          {!activeBook.enabled
-                            ? '书册停用'
-                            : !entry.enabled
-                            ? '已停用'
-                            : blocked
-                            ? '未解锁拦截'
-                            : reason
-                            ? reason.reason === 'referenced'
-                              ? '引用命中'
-                              : '已命中'
-                            : entry.constant
-                            ? '常驻'
-                            : '待触发'}
-                        </span>
-                      </div>
-
-                      <p
-                        className="text-[11px] mt-1 font-mono-code"
-                        style={{ color: 'var(--fg-muted)' }}
-                      >
-                        <span style={{ color: stMeta.color }}>{stMeta.label}</span>
-                        {' · '}
-                        {entry.category} · 权重 {entry.priority}
-                        {(entry.referencedIds?.length || 0) > 0
-                          ? ` · 引用 ${entry.referencedIds!.length}`
-                          : ''}
-                      </p>
-
-                      <p
-                        className="text-xs mt-2 line-clamp-2"
-                        style={{ color: 'var(--fg-secondary)' }}
-                      >
-                        {entry.content}
-                      </p>
-                    </button>
-                  );
-                })
-              )}
-            </div>
-
-            {/* 右侧条目编辑器 */}
-            <div className="lg:col-span-7">
-              {selectedEntry ? (
-                <div className="nocturne-panel rounded-xl p-5 sm:p-6 flex flex-col gap-4">
-                  <div
-                    className="flex items-center justify-between gap-3 pb-3 border-b"
-                    style={{ borderColor: 'var(--border-brass)' }}
-                  >
-                    <span
-                      className="font-display text-base font-semibold"
-                      style={{ color: 'var(--fg-primary)' }}
-                    >
-                      编辑条目
-                    </span>
-                    <div className="flex items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={() => handleDuplicateEntry(selectedEntry)}
-                        className="inline-flex items-center gap-1 text-xs cursor-pointer hover:opacity-80"
-                        style={{ color: 'var(--brass)' }}
-                      >
-                        <Copy size={13} />
-                        <span>复制条目</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteEntry(selectedEntry.id)}
-                        className="inline-flex items-center gap-1 text-xs cursor-pointer hover:opacity-80"
-                        style={{ color: 'var(--danger)' }}
-                      >
-                        <Trash2 size={13} />
-                        <span>删除</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-xs mb-1.5" style={{ color: 'var(--fg-secondary)' }}>
-                        条目标题
-                      </label>
-                      <input
-                        type="text"
-                        value={selectedEntry.title}
-                        onChange={(e) => updateSelectedEntry({ title: e.target.value })}
-                        className="w-full px-3 py-2 text-sm rounded-lg border outline-none"
+                    <div key={entry.id} data-reorder-id={entry.id} className="relative">
+                      {isOverBefore && (
+                        <div
+                          className="absolute -top-1.5 left-2 right-2 h-0.5 rounded-full pointer-events-none z-10"
+                          style={{ backgroundColor: 'var(--accent)' }}
+                        />
+                      )}
+                      <div
+                        className={`rounded-xl border transition-all overflow-hidden ${
+                          isDraggingThis ? 'scale-[1.01] shadow-xl z-20 relative' : ''
+                        }`}
                         style={{
-                          backgroundColor: 'var(--bg-input)',
-                          borderColor: 'var(--border-brass)',
-                          color: 'var(--fg-primary)',
+                          backgroundColor: isExpanded ? 'var(--bg-elevated)' : 'var(--bg-surface)',
+                          borderColor: isDraggingThis
+                            ? 'var(--brass)'
+                            : isExpanded
+                            ? 'var(--accent)'
+                            : 'var(--border-brass)',
+                          opacity: isDraggingThis ? 0.94 : entry.enabled || isExpanded ? 1 : 0.72,
+                          boxShadow: isDraggingThis
+                            ? '0 10px 28px rgba(0,0,0,0.34)'
+                            : undefined,
                         }}
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs mb-1.5" style={{ color: 'var(--fg-secondary)' }}>
-                        分类（地点/人物/规则/组织/物品等）
-                      </label>
-                      <input
-                        type="text"
-                        value={selectedEntry.category}
-                        onChange={(e) => updateSelectedEntry({ category: e.target.value })}
-                        className="w-full px-3 py-2 text-sm rounded-lg border outline-none"
-                        style={{
-                          backgroundColor: 'var(--bg-input)',
-                          borderColor: 'var(--border-brass)',
-                          color: 'var(--fg-primary)',
-                        }}
-                      />
-                    </div>
-                  </div>
-
-                  {/* 条目性质 & 解锁 */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
-                    <div>
-                      <label className="block text-xs mb-1.5" style={{ color: 'var(--fg-secondary)' }}>
-                        条目性质
-                      </label>
-                      <div className="flex flex-wrap gap-1.5">
-                        {(['fact', 'rumor', 'restricted'] as const).map((st) => {
-                          const active = (selectedEntry.status || 'fact') === st;
-                          return (
-                            <button
-                              key={st}
-                              type="button"
-                              onClick={() => updateSelectedEntry({ status: st })}
-                              className="px-3 py-1.5 text-xs rounded-lg border cursor-pointer"
-                              style={{
-                                borderColor: active
-                                  ? STATUS_META[st].color
-                                  : 'var(--border-brass)',
-                                backgroundColor: active ? 'var(--bg-elevated)' : 'transparent',
-                                color: active ? STATUS_META[st].color : 'var(--fg-secondary)',
-                              }}
-                            >
-                              {STATUS_META[st].label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                      <p className="text-[11px] mt-1.5" style={{ color: 'var(--fg-muted)' }}>
-                        {STATUS_META[selectedEntry.status || 'fact'].hint}
-                      </p>
-                    </div>
-
-                    {selectedEntry.status === 'restricted' && (
-                      <div className="pt-5">
-                        <label
-                          className="inline-flex items-center gap-2 text-xs px-3 py-2 rounded-lg border cursor-pointer"
-                          style={{
-                            borderColor: selectedEntry.unlocked
-                              ? 'var(--success)'
-                              : 'var(--danger)',
-                            backgroundColor: 'var(--bg-elevated)',
-                            color: selectedEntry.unlocked ? 'var(--success)' : 'var(--danger)',
+                      >
+                        {/* 折叠/展开头部 */}
+                        <div
+                          onPointerDown={(e) => entryReorder.startLongPress(entry.id, e)}
+                          onClick={() => {
+                            if (entryReorder.shouldSuppressClick()) return;
+                            setConfirmDeleteEntryId('');
+                            setKeywordDraft('');
+                            setRefQuery('');
+                            setSelectedEntryId((prev) => (prev === entry.id ? '' : entry.id));
                           }}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={Boolean(selectedEntry.unlocked)}
-                            onChange={(e) =>
-                              updateSelectedEntry({ unlocked: e.target.checked })
+                          role="button"
+                          tabIndex={0}
+                          aria-expanded={isExpanded}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setConfirmDeleteEntryId('');
+                              setKeywordDraft('');
+                              setSelectedEntryId((prev) => (prev === entry.id ? '' : entry.id));
                             }
-                            className="accent-[#c9a26b]"
-                          />
-                          <span>
-                            {selectedEntry.unlocked
-                              ? '已解锁（允许被剧情调用）'
-                              : '未解锁（引擎拦截，禁止泄露）'}
-                          </span>
-                        </label>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* 关键词与权重 */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
-                    <div className="sm:col-span-2">
-                      <label className="block text-xs mb-1.5" style={{ color: 'var(--fg-secondary)' }}>
-                        触发关键词（逗号分隔）
-                      </label>
-                      <input
-                        type="text"
-                        value={selectedEntry.keywords.join(', ')}
-                        onChange={(e) =>
-                          updateSelectedEntry({
-                            keywords: e.target.value
-                              .split(/[，,]+/)
-                              .map((s) => s.trim())
-                              .filter(Boolean),
-                          })
-                        }
-                        className="w-full px-3 py-2 text-sm rounded-lg border outline-none"
-                        style={{
-                          backgroundColor: 'var(--bg-input)',
-                          borderColor: 'var(--border-brass)',
-                          color: 'var(--fg-primary)',
-                        }}
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs mb-1.5" style={{ color: 'var(--fg-secondary)' }}>
-                        优先级（0–100）
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        max={100}
-                        value={selectedEntry.priority}
-                        onChange={(e) =>
-                          updateSelectedEntry({
-                            priority: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
-                          })
-                        }
-                        className="w-full px-3 py-2 text-sm rounded-lg border outline-none font-mono-code"
-                        style={{
-                          backgroundColor: 'var(--bg-input)',
-                          borderColor: 'var(--border-brass)',
-                          color: 'var(--fg-primary)',
-                        }}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-xs mb-1.5" style={{ color: 'var(--fg-secondary)' }}>
-                        知晓范围 / 信息边界
-                      </label>
-                      <input
-                        type="text"
-                        value={selectedEntry.scopeHint || ''}
-                        onChange={(e) => updateSelectedEntry({ scopeHint: e.target.value })}
-                        placeholder="例：公开常识 / 仅守烛人知晓"
-                        className="w-full px-3 py-2 text-xs rounded-lg border outline-none"
-                        style={{
-                          backgroundColor: 'var(--bg-input)',
-                          borderColor: 'var(--border-brass)',
-                          color: 'var(--fg-primary)',
-                        }}
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs mb-1.5" style={{ color: 'var(--fg-secondary)' }}>
-                        解锁/调用条件备注
-                      </label>
-                      <input
-                        type="text"
-                        value={selectedEntry.unlockCondition || ''}
-                        onChange={(e) =>
-                          updateSelectedEntry({ unlockCondition: e.target.value })
-                        }
-                        placeholder="例：好感达到信任或打开暗阁后"
-                        className="w-full px-3 py-2 text-xs rounded-lg border outline-none"
-                        style={{
-                          backgroundColor: 'var(--bg-input)',
-                          borderColor: 'var(--border-brass)',
-                          color: 'var(--fg-primary)',
-                        }}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-6 py-1">
-                    <label
-                      className="inline-flex items-center gap-2 text-xs cursor-pointer"
-                      style={{ color: 'var(--fg-primary)' }}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={selectedEntry.enabled}
-                        onChange={(e) => updateSelectedEntry({ enabled: e.target.checked })}
-                        className="accent-[#c9a26b] w-4 h-4"
-                      />
-                      <span>启用此条目</span>
-                    </label>
-                    <label
-                      className="inline-flex items-center gap-2 text-xs cursor-pointer"
-                      style={{ color: 'var(--fg-primary)' }}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={selectedEntry.constant}
-                        onChange={(e) => updateSelectedEntry({ constant: e.target.checked })}
-                        className="accent-[#c9a26b] w-4 h-4"
-                      />
-                      <span>常驻注入（无需关键词）</span>
-                    </label>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs mb-1.5" style={{ color: 'var(--fg-secondary)' }}>
-                      设定正文
-                    </label>
-                    <textarea
-                      rows={7}
-                      value={selectedEntry.content}
-                      onChange={(e) => updateSelectedEntry({ content: e.target.value })}
-                      className="w-full px-3.5 py-2.5 text-sm leading-relaxed rounded-lg border outline-none resize-y"
-                      style={{
-                        backgroundColor: 'var(--bg-input)',
-                        borderColor: 'var(--border-brass)',
-                        color: 'var(--fg-primary)',
-                      }}
-                    />
-                  </div>
-
-                  {/* 引用其他条目（支持连带读取） */}
-                  <div className="pt-3 border-t" style={{ borderColor: 'var(--border-brass)' }}>
-                    <div className="flex items-center gap-1.5 text-xs mb-2" style={{ color: 'var(--brass)' }}>
-                      <Link2 size={13} />
-                      <span>引用关联条目（此条命中时自动连带读取）</span>
-                    </div>
-                    {entries.filter((e) => e.id !== selectedEntry.id).length === 0 ? (
-                      <p className="text-[11px]" style={{ color: 'var(--fg-muted)' }}>
-                        暂无其他可引用条目，添加更多条目后可在此建立联动关系。
-                      </p>
-                    ) : (
-                      <div className="flex flex-wrap gap-2">
-                        {entries
-                          .filter((e) => e.id !== selectedEntry.id)
-                          .map((other) => {
-                            const checked = (selectedEntry.referencedIds || []).includes(
-                              other.id
-                            );
-                            const otherBook = books.find((b) => b.id === other.bookId);
-                            return (
-                              <label
-                                key={other.id}
-                                className="inline-flex items-center gap-1.5 text-[11px] px-2.5 py-1.5 rounded-lg border cursor-pointer"
+                          }}
+                          className="text-left p-4 cursor-pointer select-none"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-start gap-1.5 min-w-0">
+                              {canReorderEntries && (
+                                <span
+                                  data-drag-handle="true"
+                                  className="mt-0.5 -ml-1 p-0.5 rounded touch-none cursor-grab active:cursor-grabbing opacity-55 hover:opacity-100 shrink-0"
+                                  style={{ color: 'var(--fg-muted)' }}
+                                  title="按住拖动调整顺序"
+                                >
+                                  <GripVertical size={13} />
+                                </span>
+                              )}
+                              <input
+                                type="checkbox"
+                                checked={entry.enabled}
+                                onClick={(e) => e.stopPropagation()}
+                                onChange={(e) =>
+                                  updateEntryById(entry.id, { enabled: e.target.checked })
+                                }
+                                className="accent-[#c9a26b] mt-0.5 w-3.5 h-3.5 shrink-0 cursor-pointer"
+                                title={entry.enabled ? '点击停用此条目' : '点击启用此条目'}
+                                aria-label={`切换条目 ${entry.title} 启用状态`}
+                              />
+                              <h3
+                                className="font-display text-sm font-semibold inline-flex items-center gap-1.5 min-w-0 break-words"
+                                style={{ color: 'var(--fg-primary)' }}
+                              >
+                                {st === 'restricted' &&
+                                  (entry.unlocked ? (
+                                    <LockOpen size={12} className="shrink-0" style={{ color: 'var(--success)' }} />
+                                  ) : (
+                                    <Lock size={12} className="shrink-0" style={{ color: 'var(--danger)' }} />
+                                  ))}
+                                <span className="truncate">{entry.title}</span>
+                              </h3>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span
+                                className="text-[11px] whitespace-nowrap"
                                 style={{
-                                  borderColor: checked
-                                    ? 'var(--accent)'
-                                    : 'var(--border-brass)',
-                                  backgroundColor: checked
-                                    ? 'var(--bg-elevated)'
-                                    : 'transparent',
-                                  color: 'var(--fg-secondary)',
+                                  color: !entry.enabled || !activeBook.enabled
+                                    ? 'var(--fg-muted)'
+                                    : blocked
+                                    ? 'var(--danger)'
+                                    : reason
+                                    ? 'var(--success)'
+                                    : 'var(--fg-muted)',
                                 }}
+                              >
+                                {!activeBook.enabled
+                                  ? '书册停用'
+                                  : !entry.enabled
+                                  ? '已停用'
+                                  : blocked
+                                  ? '未解锁拦截'
+                                  : reason
+                                  ? reason.reason === 'referenced'
+                                    ? '引用命中'
+                                    : '已命中'
+                                  : entry.constant
+                                  ? '常驻'
+                                  : '待触发'}
+                              </span>
+                              <span style={{ color: 'var(--fg-muted)' }}>
+                                {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 mt-1 pl-5">
+                            <p
+                              className="text-[11px] font-mono-code truncate"
+                              style={{ color: 'var(--fg-muted)' }}
+                            >
+                              <span style={{ color: stMeta.color }}>{stMeta.label}</span>
+                              {' · '}
+                              {entry.category} · 权重 {entry.priority}
+                              {(entry.referencedIds?.length || 0) > 0
+                                ? ` · 引用 ${entry.referencedIds!.length}`
+                                : ''}
+                            </p>
+                            {st === 'restricted' && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  updateEntryById(entry.id, { unlocked: !entry.unlocked });
+                                }}
+                                className="text-[10px] px-1.5 py-0.5 rounded border shrink-0 cursor-pointer"
+                                style={{
+                                  borderColor: entry.unlocked ? 'var(--success)' : 'var(--danger)',
+                                  color: entry.unlocked ? 'var(--success)' : 'var(--danger)',
+                                }}
+                              >
+                                {entry.unlocked ? '锁定' : '解锁'}
+                              </button>
+                            )}
+                          </div>
+
+                          {!isExpanded && (
+                            <p
+                              className="text-xs mt-2 pl-5 line-clamp-2"
+                              style={{ color: 'var(--fg-secondary)' }}
+                            >
+                              {entry.content}
+                            </p>
+                          )}
+                        </div>
+
+                        {/* 就地展开的完整编辑区 */}
+                        {isExpanded && (
+                          <div
+                            data-no-drag="true"
+                            className="px-4 sm:px-5 pb-5 pt-4 border-t flex flex-col gap-4 select-text"
+                            style={{
+                              borderColor: 'var(--border-brass)',
+                              backgroundColor: 'var(--bg-surface)',
+                            }}
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 min-w-0">
+                                {books.length > 1 && (
+                                  <label
+                                    className="inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-md border"
+                                    style={{
+                                      borderColor: 'var(--border-brass)',
+                                      backgroundColor: 'var(--bg-elevated)',
+                                      color: 'var(--fg-secondary)',
+                                    }}
+                                    title="将此条目移动到其他世界书"
+                                  >
+                                    <FolderInput size={11} style={{ color: 'var(--brass)' }} />
+                                    <select
+                                      value={entry.bookId}
+                                      onChange={(e) =>
+                                        handleMoveEntryToBook(entry.id, e.target.value)
+                                      }
+                                      className="bg-transparent outline-none cursor-pointer max-w-[140px] truncate"
+                                      aria-label="移动到其他书册"
+                                    >
+                                      {books.map((bk) => (
+                                        <option key={bk.id} value={bk.id} style={{ color: '#111' }}>
+                                          {bk.name}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </label>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-3 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => handleDuplicateEntry(entry)}
+                                  className="inline-flex items-center gap-1 text-xs cursor-pointer hover:opacity-80"
+                                  style={{ color: 'var(--brass)' }}
+                                >
+                                  <Copy size={13} />
+                                  <span>复制条目</span>
+                                </button>
+                                {confirmDeleteEntryId === entry.id ? (
+                                  <div className="flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteEntry(entry.id)}
+                                      className="px-2.5 py-1 text-[11px] rounded-md cursor-pointer"
+                                      style={{ backgroundColor: 'var(--danger)', color: '#fff' }}
+                                    >
+                                      确认删除
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteEntryId('')}
+                                      className="px-2 py-1 text-[11px] rounded-md border cursor-pointer"
+                                      style={{
+                                        borderColor: 'var(--border-brass)',
+                                        color: 'var(--fg-secondary)',
+                                      }}
+                                    >
+                                      取消
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteEntryId(entry.id)}
+                                    className="inline-flex items-center gap-1 text-xs cursor-pointer hover:opacity-80"
+                                    style={{ color: 'var(--danger)' }}
+                                  >
+                                    <Trash2 size={13} />
+                                    <span>删除</span>
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                              <div>
+                                <label className="block text-xs mb-1.5" style={{ color: 'var(--fg-secondary)' }}>
+                                  条目标题
+                                </label>
+                                <input
+                                  type="text"
+                                  value={entry.title}
+                                  onChange={(e) =>
+                                    updateEntryById(entry.id, { title: e.target.value })
+                                  }
+                                  className="w-full px-3 py-2 text-sm rounded-lg border outline-none"
+                                  style={{
+                                    backgroundColor: 'var(--bg-input)',
+                                    borderColor: 'var(--border-brass)',
+                                    color: 'var(--fg-primary)',
+                                  }}
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-xs mb-1.5" style={{ color: 'var(--fg-secondary)' }}>
+                                  分类（地点/人物/规则/组织/物品等）
+                                </label>
+                                <input
+                                  type="text"
+                                  list="nocturne-wb-categories"
+                                  value={entry.category}
+                                  onChange={(e) =>
+                                    updateEntryById(entry.id, { category: e.target.value })
+                                  }
+                                  className="w-full px-3 py-2 text-sm rounded-lg border outline-none"
+                                  style={{
+                                    backgroundColor: 'var(--bg-input)',
+                                    borderColor: 'var(--border-brass)',
+                                    color: 'var(--fg-primary)',
+                                  }}
+                                />
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+                              <div>
+                                <label className="block text-xs mb-1.5" style={{ color: 'var(--fg-secondary)' }}>
+                                  条目性质
+                                </label>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {(['fact', 'rumor', 'restricted'] as const).map((itemSt) => {
+                                    const activeSt = (entry.status || 'fact') === itemSt;
+                                    return (
+                                      <button
+                                        key={itemSt}
+                                        type="button"
+                                        onClick={() => updateEntryById(entry.id, { status: itemSt })}
+                                        className="px-3 py-1.5 text-xs rounded-lg border cursor-pointer"
+                                        style={{
+                                          borderColor: activeSt
+                                            ? STATUS_META[itemSt].color
+                                            : 'var(--border-brass)',
+                                          backgroundColor: activeSt
+                                            ? 'var(--bg-elevated)'
+                                            : 'transparent',
+                                          color: activeSt
+                                            ? STATUS_META[itemSt].color
+                                            : 'var(--fg-secondary)',
+                                        }}
+                                      >
+                                        {STATUS_META[itemSt].label}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                                <p className="text-[11px] mt-1.5" style={{ color: 'var(--fg-muted)' }}>
+                                  {STATUS_META[entry.status || 'fact'].hint}
+                                </p>
+                              </div>
+
+                              {entry.status === 'restricted' && (
+                                <div className="pt-5">
+                                  <label
+                                    className="inline-flex items-center gap-2 text-xs px-3 py-2 rounded-lg border cursor-pointer"
+                                    style={{
+                                      borderColor: entry.unlocked
+                                        ? 'var(--success)'
+                                        : 'var(--danger)',
+                                      backgroundColor: 'var(--bg-elevated)',
+                                      color: entry.unlocked ? 'var(--success)' : 'var(--danger)',
+                                    }}
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      checked={Boolean(entry.unlocked)}
+                                      onChange={(e) =>
+                                        updateEntryById(entry.id, { unlocked: e.target.checked })
+                                      }
+                                      className="accent-[#c9a26b]"
+                                    />
+                                    <span>
+                                      {entry.unlocked
+                                        ? '已解锁（允许被剧情调用）'
+                                        : '未解锁（引擎拦截，禁止泄露）'}
+                                    </span>
+                                  </label>
+                                </div>
+                              )}
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-start">
+                              <div className="sm:col-span-2">
+                                <label className="block text-xs mb-1.5" style={{ color: 'var(--fg-secondary)' }}>
+                                  触发关键词（回车或逗号添加，点击 × 移除）
+                                </label>
+                                <div
+                                  className="w-full px-2.5 py-2 rounded-lg border flex flex-wrap items-center gap-1.5"
+                                  style={{
+                                    backgroundColor: 'var(--bg-input)',
+                                    borderColor: 'var(--border-brass)',
+                                  }}
+                                >
+                                  {entry.keywords.map((kw) => (
+                                    <span
+                                      key={kw}
+                                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs border"
+                                      style={{
+                                        backgroundColor: 'var(--bg-elevated)',
+                                        borderColor: 'var(--border-brass)',
+                                        color: 'var(--fg-primary)',
+                                      }}
+                                    >
+                                      <span>{kw}</span>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleRemoveKeyword(kw)}
+                                        className="opacity-70 hover:opacity-100 cursor-pointer"
+                                        aria-label={`移除关键词 ${kw}`}
+                                      >
+                                        <X size={11} />
+                                      </button>
+                                    </span>
+                                  ))}
+                                  <input
+                                    type="text"
+                                    value={keywordDraft}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      if (/[，,]/.test(val)) {
+                                        handleAddKeywordsFromText(val);
+                                      } else {
+                                        setKeywordDraft(val);
+                                      }
+                                    }}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter') {
+                                        e.preventDefault();
+                                        handleAddKeywordsFromText(keywordDraft);
+                                      } else if (
+                                        e.key === 'Backspace' &&
+                                        !keywordDraft &&
+                                        entry.keywords.length > 0
+                                      ) {
+                                        handleRemoveKeyword(
+                                          entry.keywords[entry.keywords.length - 1]
+                                        );
+                                      }
+                                    }}
+                                    onBlur={() => {
+                                      if (keywordDraft.trim()) handleAddKeywordsFromText(keywordDraft);
+                                    }}
+                                    placeholder="输入关键词按回车..."
+                                    className="flex-1 min-w-[120px] bg-transparent outline-none text-xs py-0.5"
+                                    style={{ color: 'var(--fg-primary)' }}
+                                  />
+                                </div>
+                              </div>
+                              <div>
+                                <label className="block text-xs mb-1.5" style={{ color: 'var(--fg-secondary)' }}>
+                                  优先级（0–100）
+                                </label>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={100}
+                                  value={entry.priority}
+                                  onChange={(e) =>
+                                    updateEntryById(entry.id, {
+                                      priority: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                                    })
+                                  }
+                                  className="w-full px-3 py-2 text-sm rounded-lg border outline-none font-mono-code"
+                                  style={{
+                                    backgroundColor: 'var(--bg-input)',
+                                    borderColor: 'var(--border-brass)',
+                                    color: 'var(--fg-primary)',
+                                  }}
+                                />
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                              <div>
+                                <label className="block text-xs mb-1.5" style={{ color: 'var(--fg-secondary)' }}>
+                                  知晓范围 / 信息边界
+                                </label>
+                                <input
+                                  type="text"
+                                  value={entry.scopeHint || ''}
+                                  onChange={(e) =>
+                                    updateEntryById(entry.id, { scopeHint: e.target.value })
+                                  }
+                                  placeholder="例：公开常识 / 仅内部成员知晓"
+                                  className="w-full px-3 py-2 text-xs rounded-lg border outline-none"
+                                  style={{
+                                    backgroundColor: 'var(--bg-input)',
+                                    borderColor: 'var(--border-brass)',
+                                    color: 'var(--fg-primary)',
+                                  }}
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-xs mb-1.5" style={{ color: 'var(--fg-secondary)' }}>
+                                  解锁/调用条件备注
+                                </label>
+                                <input
+                                  type="text"
+                                  value={entry.unlockCondition || ''}
+                                  onChange={(e) =>
+                                    updateEntryById(entry.id, { unlockCondition: e.target.value })
+                                  }
+                                  placeholder="例：好感达到信任或打开暗阁后"
+                                  className="w-full px-3 py-2 text-xs rounded-lg border outline-none"
+                                  style={{
+                                    backgroundColor: 'var(--bg-input)',
+                                    borderColor: 'var(--border-brass)',
+                                    color: 'var(--fg-primary)',
+                                  }}
+                                />
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-6 py-1">
+                              <label
+                                className="inline-flex items-center gap-2 text-xs cursor-pointer"
+                                style={{ color: 'var(--fg-primary)' }}
                               >
                                 <input
                                   type="checkbox"
-                                  checked={checked}
-                                  onChange={() => toggleReferencedId(other.id)}
-                                  className="accent-[#c9a26b]"
+                                  checked={entry.enabled}
+                                  onChange={(e) =>
+                                    updateEntryById(entry.id, { enabled: e.target.checked })
+                                  }
+                                  className="accent-[#c9a26b] w-4 h-4"
                                 />
-                                <span>
-                                  {other.title}
-                                  {otherBook && otherBook.id !== activeBook.id
-                                    ? `（${otherBook.name}）`
-                                    : ''}
-                                </span>
+                                <span>启用此条目</span>
                               </label>
-                            );
-                          })}
+                              <label
+                                className="inline-flex items-center gap-2 text-xs cursor-pointer"
+                                style={{ color: 'var(--fg-primary)' }}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={entry.constant}
+                                  onChange={(e) =>
+                                    updateEntryById(entry.id, { constant: e.target.checked })
+                                  }
+                                  className="accent-[#c9a26b] w-4 h-4"
+                                />
+                                <span>常驻注入（无需关键词）</span>
+                              </label>
+                            </div>
+
+                            <div>
+                              <label className="block text-xs mb-1.5" style={{ color: 'var(--fg-secondary)' }}>
+                                设定正文
+                              </label>
+                              <textarea
+                                rows={7}
+                                value={entry.content}
+                                onChange={(e) =>
+                                  updateEntryById(entry.id, { content: e.target.value })
+                                }
+                                className="w-full px-3.5 py-2.5 text-sm leading-relaxed rounded-lg border outline-none resize-y"
+                                style={{
+                                  backgroundColor: 'var(--bg-input)',
+                                  borderColor: 'var(--border-brass)',
+                                  color: 'var(--fg-primary)',
+                                }}
+                              />
+                            </div>
+
+                            <div className="pt-3 border-t" style={{ borderColor: 'var(--border-brass)' }}>
+                              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                                <div className="flex items-center gap-1.5 text-xs" style={{ color: 'var(--brass)' }}>
+                                  <Link2 size={13} />
+                                  <span>引用关联条目（命中时自动连带读取）</span>
+                                </div>
+                                {entries.length > 6 && (
+                                  <input
+                                    type="text"
+                                    value={refQuery}
+                                    onChange={(e) => setRefQuery(e.target.value)}
+                                    placeholder="搜索可引用条目..."
+                                    className="px-2.5 py-1 text-[11px] rounded-md border outline-none w-40"
+                                    style={{
+                                      backgroundColor: 'var(--bg-input)',
+                                      borderColor: 'var(--border-brass)',
+                                      color: 'var(--fg-primary)',
+                                    }}
+                                  />
+                                )}
+                              </div>
+                              {entries.filter((e) => e.id !== entry.id).length === 0 ? (
+                                <p className="text-[11px]" style={{ color: 'var(--fg-muted)' }}>
+                                  暂无其他可引用条目，添加更多条目后可在此建立联动关系。
+                                </p>
+                              ) : (
+                                <div className="flex flex-wrap gap-2 max-h-48 overflow-y-auto pr-1">
+                                  {entries
+                                    .filter((e) => e.id !== entry.id)
+                                    .filter((other) => {
+                                      const rq = refQuery.trim().toLowerCase();
+                                      if (!rq) return true;
+                                      const otherBook = books.find((b) => b.id === other.bookId);
+                                      return (
+                                        other.title.toLowerCase().includes(rq) ||
+                                        (otherBook?.name || '').toLowerCase().includes(rq)
+                                      );
+                                    })
+                                    .map((other) => {
+                                      const checked = (entry.referencedIds || []).includes(
+                                        other.id
+                                      );
+                                      const otherBook = books.find((b) => b.id === other.bookId);
+                                      return (
+                                        <label
+                                          key={other.id}
+                                          className="inline-flex items-center gap-1.5 text-[11px] px-2.5 py-1.5 rounded-lg border cursor-pointer"
+                                          style={{
+                                            borderColor: checked
+                                              ? 'var(--accent)'
+                                              : 'var(--border-brass)',
+                                            backgroundColor: checked
+                                              ? 'var(--bg-elevated)'
+                                              : 'transparent',
+                                            color: 'var(--fg-secondary)',
+                                          }}
+                                        >
+                                          <input
+                                            type="checkbox"
+                                            checked={checked}
+                                            onChange={() => toggleReferencedId(other.id)}
+                                            className="accent-[#c9a26b]"
+                                          />
+                                          <span>
+                                            {other.title}
+                                            {otherBook && otherBook.id !== activeBook.id
+                                              ? `（${otherBook.name}）`
+                                              : ''}
+                                          </span>
+                                        </label>
+                                      );
+                                    })}
+                                </div>
+                              )}
+                            </div>
+
+                            <div className="flex justify-end pt-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedEntryId('');
+                                  setConfirmDeleteEntryId('');
+                                }}
+                                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs rounded-lg border cursor-pointer hover:opacity-85"
+                                style={{
+                                  borderColor: 'var(--border-brass)',
+                                  color: 'var(--brass)',
+                                  backgroundColor: 'var(--bg-elevated)',
+                                }}
+                              >
+                                <ChevronUp size={13} />
+                                <span>收起条目</span>
+                              </button>
+                            </div>
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </div>
-                </div>
-              ) : (
-                <div className="nocturne-panel rounded-xl p-10 text-center">
-                  <p className="text-sm" style={{ color: 'var(--fg-secondary)' }}>
-                    选择左侧条目进行编辑，或点击右上角「新增条目」。
-                  </p>
-                </div>
-              )}
-            </div>
+                      {isOverAfter && (
+                        <div
+                          className="absolute -bottom-1.5 left-2 right-2 h-0.5 rounded-full pointer-events-none z-10"
+                          style={{ backgroundColor: 'var(--accent)' }}
+                        />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* 末尾快捷新增条目按钮 */}
+            <button
+              type="button"
+              onClick={() => handleAddEntry('end')}
+              className="w-full py-3 rounded-xl border border-dashed flex items-center justify-center gap-1.5 text-xs font-medium transition-opacity hover:opacity-90 cursor-pointer"
+              style={{
+                borderColor: 'var(--border-strong)',
+                backgroundColor: 'var(--bg-surface)',
+                color: 'var(--brass)',
+              }}
+            >
+              <Plus size={14} />
+              <span>在末尾新增条目</span>
+            </button>
           </div>
         </>
       )}

@@ -666,6 +666,97 @@ html.style-chinese #nocturne_chat_root .nocturne-system-note {
   backdrop-filter: blur(6px);
 }
 
+/* ====== 立体破框头像框 / 透明立绘叠层（不裁死人物轮廓） ====== */
+.nocturne-frame-3d {
+  position: relative;
+  perspective: 780px;
+  overflow: visible;
+}
+
+.nocturne-frame-3d-back {
+  position: relative;
+  border: 1px solid var(--border-strong);
+  border-radius: 18px;
+  background:
+    radial-gradient(circle at 28% 16%, var(--brass-glow) 0%, transparent 56%),
+    linear-gradient(155deg, var(--bg-elevated) 0%, var(--bg-surface) 100%);
+  box-shadow:
+    0 16px 34px -18px rgba(0, 0, 0, 0.56),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 -10px 22px -12px rgba(0, 0, 0, 0.28);
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.28s ease;
+}
+
+.nocturne-frame-3d:hover .nocturne-frame-3d-back {
+  transform: rotateX(2deg) rotateY(-2deg) translateY(-1px);
+  box-shadow:
+    0 22px 42px -18px rgba(0, 0, 0, 0.65),
+    0 0 24px -10px var(--brass-glow),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+.nocturne-frame-3d-cutout {
+  position: relative;
+  z-index: 2;
+  transform: translateY(-12%) scale(1.1);
+  transform-origin: bottom center;
+  filter:
+    drop-shadow(0 14px 18px rgba(0, 0, 0, 0.48))
+    drop-shadow(0 0 10px var(--brass-glow));
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), filter 0.32s ease;
+  pointer-events: none;
+}
+
+.nocturne-frame-3d:hover .nocturne-frame-3d-cutout {
+  transform: translateY(-16%) scale(1.14) rotateZ(-0.6deg);
+  filter:
+    drop-shadow(0 18px 22px rgba(0, 0, 0, 0.56))
+    drop-shadow(0 0 16px var(--brass-glow));
+}
+
+.nocturne-avatar-3d {
+  position: relative;
+  border: 1.5px solid var(--border-strong);
+  box-shadow:
+    0 6px 14px -6px rgba(0, 0, 0, 0.52),
+    0 0 0 2px var(--brass-glow),
+    inset 0 1px 0 rgba(255, 255, 255, 0.26);
+  transition: transform 0.22s ease, box-shadow 0.22s ease;
+}
+
+.nocturne-avatar-3d:hover {
+  transform: translateY(-1px) scale(1.05);
+  box-shadow:
+    0 10px 18px -6px rgba(0, 0, 0, 0.6),
+    0 0 0 2px var(--accent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+/* 透明立绘在头像框内微微探出立体投影 */
+.nocturne-avatar-cutout {
+  filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.46));
+  transform: scale(1.08);
+  transform-origin: center bottom;
+}
+
+/* 侧边栏与对话气泡/输入框默认轻微立体高光边（方便在主题美化中进一步定制） */
+#nocturne_sidebar {
+  box-shadow:
+    12px 0 38px -18px rgba(0, 0, 0, 0.52),
+    inset -1px 0 0 rgba(255, 255, 255, 0.08);
+}
+
+#nocturne_chat_root #nocturne_input_box {
+  box-shadow:
+    0 12px 28px -16px rgba(0, 0, 0, 0.46),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+#nocturne_chat_root .nocturne-bubble-ai,
+#nocturne_chat_root .nocturne-bubble-user {
+  transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-candle,
   .animate-candle-tremor,

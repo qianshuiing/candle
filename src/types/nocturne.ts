@@ -66,6 +66,7 @@ export interface CharacterCard {
   name: string;
   subtitle: string;
   avatarUrl: string;
+  avatarPopout3d?: boolean;
   description: string;
   persona: string;
   emotionStrategy: string;
@@ -79,10 +80,50 @@ export interface CharacterCard {
   disabledWorldbookEntryIds?: string[];
   castMembers?: CastMember[];
   phoneGroups?: PhoneGroup[];
+  phoneDetection?: PhoneDetectionReport;
   regexRules: RegexRule[];
   memoryNotes: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface PhoneDetectedRegexTrigger {
+  ruleName: string;
+  pattern: string;
+  scope: 'display' | 'prompt';
+  category: '聊天/短信' | '朋友圈/动态' | '论坛/微博' | '状态/小手机' | '样式/美化';
+  enabled: boolean;
+}
+
+export type PhoneAppModuleId =
+  | 'contacts'
+  | 'moments'
+  | 'shop'
+  | 'wallet'
+  | 'forum'
+  | 'schedule'
+  | 'memo'
+  | 'companion'
+  | 'theme';
+
+export interface PhoneMappedApp {
+  id: PhoneAppModuleId;
+  label: string;
+  matchedKeywords: string[];
+  description: string;
+  isNewBuiltin?: boolean;
+}
+
+export interface PhoneDetectionReport {
+  mode: 'none' | 'display' | 'interactive' | 'hybrid';
+  hasDisplayPhone: boolean;
+  hasInteractivePhone: boolean;
+  displayTriggers: PhoneDetectedRegexTrigger[];
+  detectedTagFormats: string[];
+  mappedApps: PhoneMappedApp[];
+  extraUnrecognizedApps: string[];
+  summary: string;
+  detectedAt: string;
 }
 
 export interface GeneratedChatImage {
@@ -166,6 +207,55 @@ export interface PhoneThemeConfig {
   fontScale: number;
 }
 
+export interface PhoneTransaction {
+  id: string;
+  type: 'topup' | 'purchase' | 'transfer' | 'income' | 'expense';
+  title: string;
+  amount: number;
+  note?: string;
+  counterparty?: string;
+  timestamp: string;
+}
+
+export interface PhoneForumComment {
+  id: string;
+  authorName: string;
+  content: string;
+  timestamp: string;
+}
+
+export interface PhoneForumPost {
+  id: string;
+  board: string;
+  title: string;
+  content: string;
+  authorName: string;
+  authorRole: 'user' | 'char' | 'npc';
+  likes: number;
+  likedByUser?: boolean;
+  comments: PhoneForumComment[];
+  timestamp: string;
+}
+
+export interface PhoneScheduleItem {
+  id: string;
+  title: string;
+  dateText: string;
+  timeText: string;
+  location?: string;
+  note?: string;
+  done: boolean;
+  createdAt: string;
+}
+
+export interface PhoneMemoItem {
+  id: string;
+  title: string;
+  content: string;
+  pinned?: boolean;
+  updatedAt: string;
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -196,7 +286,11 @@ export interface ChatBranch {
   maskId: string;
   presetId: string;
   phoneBalance?: number;
+  phoneTransactions?: PhoneTransaction[];
   phoneMoments?: PhoneMomentPost[];
+  phoneForumPosts?: PhoneForumPost[];
+  phoneSchedules?: PhoneScheduleItem[];
+  phoneMemoNotes?: PhoneMemoItem[];
   phoneInventory?: PhoneOwnedGift[];
   phoneCustomGoods?: PhoneShopItem[];
   phoneTheaters?: PhoneTheaterScene[];
@@ -323,6 +417,12 @@ export interface GlobalCssScheme {
   id: string;
   name: string;
   css: string;
+  source?: 'lei' | 'featured' | 'custom';
+  summary?: string;
+  previewImageUrl?: string;
+  bgImageUrl?: string;
+  overlayOpacity?: number;
+  themeMode?: ThemeMode;
   updatedAt: string;
 }
 

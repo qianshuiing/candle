@@ -5,6 +5,7 @@ import {
   Copy,
   Fingerprint,
   MessageSquare,
+  Package,
   Plus,
   RotateCcw,
   Sparkles,
@@ -14,6 +15,20 @@ import { useMemo, useState } from 'react';
 import { ASSET_URLS, createDefaultDatabase } from '../data/defaults';
 import type { GlobalCssScheme, GlobalStyleConfig, SplashCardStyle } from '../types/nocturne';
 import { scopeCustomCssToChat, scopeCustomCssToSplash } from '../utils/parser';
+import {
+  buildChristmasGlobalCss,
+  buildChristmasThemePatch,
+  CHRISTMAS_ASSETS,
+  CHRISTMAS_SCHEME_ID,
+  CHRISTMAS_SCHEME_NAME,
+} from '../utils/christmasTheme';
+import {
+  buildHalloweenGlobalCss,
+  buildHalloweenThemePatch,
+  HALLOWEEN_ASSETS,
+  HALLOWEEN_SCHEME_ID,
+  HALLOWEEN_SCHEME_NAME,
+} from '../utils/halloweenTheme';
 import { generateId } from '../utils/storage';
 import { WaxEmblemSeal } from './WaxEmblemSeal';
 
@@ -23,7 +38,60 @@ interface ThemePanelProps {
   onReplaySplash: () => void;
 }
 
-type ThemeSubTab = 'chat' | 'splash' | 'guide';
+type ThemeSubTab = 'chat' | 'packs' | 'splash' | 'guide';
+
+function extractCssSwatch(css: string): {
+  canvas: string;
+  accent: string;
+  brass: string;
+  fg: string;
+} {
+  const grab = (name: string, fallback: string) => {
+    const match = css.match(new RegExp(`--${name}\\s*:\\s*([^;\\n}]+)`, 'i'));
+    const value = match?.[1]?.trim();
+    if (!value) return fallback;
+    if (value.includes('gradient') || value.startsWith('#') || value.startsWith('rgb')) {
+      return value;
+    }
+    return fallback;
+  };
+  return {
+    canvas: grab('bg-canvas', 'linear-gradient(135deg, #24192a 0%, #3a2335 100%)'),
+    accent: grab('accent', '#8f7dff'),
+    brass: grab('brass', '#c9a26b'),
+    fg: grab('fg-primary', '#f5ecf2'),
+  };
+}
+
+function getSchemeSourceMeta(scheme: GlobalCssScheme): {
+  label: string;
+  bg: string;
+  color: string;
+  border: string;
+} {
+  if (scheme.source === 'lei') {
+    return {
+      label: '泪 · 定制',
+      bg: 'rgba(133, 118, 255, 0.16)',
+      color: '#a9b8ff',
+      border: 'rgba(133, 118, 255, 0.42)',
+    };
+  }
+  if (scheme.source === 'featured') {
+    return {
+      label: '精选',
+      bg: 'rgba(200, 75, 104, 0.15)',
+      color: '#d45372',
+      border: 'rgba(200, 75, 104, 0.38)',
+    };
+  }
+  return {
+    label: '自建',
+    bg: 'rgba(201, 162, 107, 0.14)',
+    color: 'var(--brass)',
+    border: 'var(--border-brass)',
+  };
+}
 
 const CHAT_SNIPPETS: Array<{ label: string; css: string }> = [
   {
@@ -41,6 +109,18 @@ const CHAT_SNIPPETS: Array<{ label: string; css: string }> = [
   {
     label: '宽屏书信居中',
     css: `\n/* 限制正文宽度如书信纸 */\n#nocturne_message_list {\n  max-width: 680px;\n}\n`,
+  },
+  {
+    label: '立体破框气泡',
+    css: `\n/* User 与 AI 对话气泡立体浮雕玻璃质感 */\n.nocturne-bubble-ai,\n.nocturne-bubble-user {\n  position: relative;\n  backdrop-filter: blur(14px);\n  -webkit-backdrop-filter: blur(14px);\n  box-shadow:\n    0 14px 28px -16px rgba(0, 0, 0, 0.58),\n    0 0 0 1px rgba(255, 255, 255, 0.08),\n    inset 0 1.5px 0 rgba(255, 255, 255, 0.22),\n    inset 0 -8px 18px -12px rgba(0, 0, 0, 0.35);\n  transition: transform 0.22s ease, box-shadow 0.22s ease;\n}\n.nocturne-bubble-ai:hover,\n.nocturne-bubble-user:hover {\n  transform: translateY(-2px);\n  box-shadow:\n    0 20px 36px -16px rgba(0, 0, 0, 0.68),\n    0 0 18px -10px var(--brass-glow),\n    inset 0 1.5px 0 rgba(255, 255, 255, 0.3);\n}\n`,
+  },
+  {
+    label: '立体玻璃输入框',
+    css: `\n/* 底部输入框悬浮立体玻璃底座 */\n#nocturne_input_box {\n  border-radius: 20px;\n  backdrop-filter: blur(16px);\n  -webkit-backdrop-filter: blur(16px);\n  box-shadow:\n    0 18px 36px -16px rgba(0, 0, 0, 0.62),\n    inset 0 1.5px 0 rgba(255, 255, 255, 0.24),\n    inset 0 -6px 16px -10px rgba(0, 0, 0, 0.3);\n}\n#nocturne_input_box:focus-within {\n  transform: translateY(-1px);\n  box-shadow:\n    0 22px 42px -16px rgba(0, 0, 0, 0.7),\n    0 0 22px -8px var(--accent),\n    inset 0 1.5px 0 rgba(255, 255, 255, 0.32);\n}\n`,
+  },
+  {
+    label: '立体头像框',
+    css: `\n/* 聊天顶栏与消息头像立体发光框（透明立绘带轮廓阴影） */\n.nocturne-avatar-3d,\n.nocturne-chat-avatar,\n.nocturne-message-avatar {\n  border: 1.5px solid var(--brass) !important;\n  box-shadow:\n    0 8px 18px -6px rgba(0, 0, 0, 0.62),\n    0 0 0 2.5px var(--brass-glow),\n    inset 0 1px 0 rgba(255, 255, 255, 0.35);\n}\n.nocturne-avatar-cutout {\n  filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.58)) drop-shadow(0 0 8px var(--brass-glow));\n  transform: translateY(-4%) scale(1.12);\n}\n`,
   },
 ];
 
@@ -76,6 +156,14 @@ const GLOBAL_SNIPPETS: Array<{ label: string; css: string }> = [
     label: '自定义变量色系',
     css: `\n/* 覆写全局主色（不会影响开屏动画） */\n:root {\n  --accent: #c9a26b;\n  --brass: #e5b974;\n  --border-brass: rgba(229, 185, 116, 0.3);\n}\n`,
   },
+  {
+    label: '立体破框立绘',
+    css: `\n/* 透明底 PNG 立绘破框立体效果（可自由调探出高度、缩放与阴影色） */\n.nocturne-frame-3d {\n  perspective: 820px;\n}\n.nocturne-frame-3d-back {\n  border-radius: 22px;\n  backdrop-filter: blur(14px);\n  box-shadow:\n    0 20px 42px -18px rgba(0, 0, 0, 0.66),\n    inset 0 1.5px 0 rgba(255, 255, 255, 0.25);\n}\n.nocturne-frame-3d-cutout {\n  transform: translateY(-16%) scale(1.14);\n  filter:\n    drop-shadow(0 16px 20px rgba(0, 0, 0, 0.58))\n    drop-shadow(0 0 14px var(--brass-glow));\n}\n`,
+  },
+  {
+    label: '立体浮雕侧边栏',
+    css: `\n/* 侧边栏与底部用户头像立体景深 */\n#nocturne_sidebar {\n  box-shadow:\n    18px 0 48px -18px rgba(0, 0, 0, 0.7),\n    inset -1.5px 0 0 rgba(255, 255, 255, 0.16) !important;\n}\n.nocturne-sidebar-item,\n.nocturne-sidebar-item-active {\n  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 6px 14px -10px rgba(0, 0, 0, 0.45);\n}\n#nocturne_sidebar_footer .nocturne-avatar-3d {\n  transform: scale(1.06);\n  box-shadow:\n    0 8px 18px -6px rgba(0, 0, 0, 0.6),\n    0 0 0 2.5px var(--brass-glow),\n    inset 0 1px 0 rgba(255, 255, 255, 0.35);\n}\n`,
+  },
 ];
 
 interface SelectorGroup {
@@ -107,6 +195,10 @@ const SELECTOR_GROUPS: SelectorGroup[] = [
     items: [
       { selector: '.nocturne-card', desc: '资料库角色卡、世界书册卡、设置入口卡' },
       { selector: '.nocturne-panel', desc: '全站主要内容面板容器' },
+      { selector: '.nocturne-frame-3d', desc: '透明立绘立体破框外层容器（带透视景深）' },
+      { selector: '.nocturne-frame-3d-back', desc: '立体破框后方底板卡片（磨砂、边框、内高光）' },
+      { selector: '.nocturne-frame-3d-cutout', desc: '探出边框的前景透明立绘层（轮廓 drop-shadow 与缩放）' },
+      { selector: '.nocturne-avatar-3d', desc: '侧边栏/聊天中的立体头像框（支持悬停浮起）' },
       { selector: '.nocturne-btn', desc: '次级描边按键（导入、辅助操作等）' },
       { selector: '.nocturne-btn-primary', desc: '主要强调按键（新建角色、新建世界书等）' },
     ],
@@ -243,6 +335,8 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
       css:
         initialCss ||
         `/* 作用于除开屏动画外的全站界面（含侧边栏、按键、卡片与聊天） */\n#nocturne_sidebar {\n  \n}\n.nocturne-card {\n  \n}\n`,
+      source: 'custom',
+      summary: '手动新建的全局美化方案',
       updatedAt: new Date().toISOString(),
     };
     onChange({
@@ -256,6 +350,12 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
       id: generateId('gcss'),
       name: `${scheme.name} 副本`.slice(0, 28),
       css: scheme.css,
+      source: scheme.source || 'custom',
+      summary: scheme.summary,
+      previewImageUrl: scheme.previewImageUrl,
+      bgImageUrl: scheme.bgImageUrl,
+      overlayOpacity: scheme.overlayOpacity,
+      themeMode: scheme.themeMode,
       updatedAt: new Date().toISOString(),
     };
     onChange({
@@ -303,34 +403,667 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
   return (
     <div className="flex flex-col gap-5">
       {/* 顶部：分类页签（全局风格切换统一归入「页面美化」） */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div
-          className="inline-flex flex-wrap items-center gap-1 p-1 rounded-lg border"
-          style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-brass)' }}
-        >
-          {(
-            [
-              { id: 'chat', label: '聊天页面', icon: <MessageSquare size={13} /> },
-              { id: 'splash', label: '页面美化', icon: <Sparkles size={13} /> },
-              { id: 'guide', label: '美化教程与选择器', icon: <BookOpen size={13} /> },
-            ] as const
-          ).map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setSubTab(item.id)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs rounded-md transition-colors cursor-pointer"
-              style={{
-                backgroundColor: subTab === item.id ? 'var(--bg-elevated)' : 'transparent',
-                color: subTab === item.id ? 'var(--fg-primary)' : 'var(--fg-muted)',
-              }}
-            >
-              {item.icon}
-              <span>{item.label}</span>
-            </button>
-          ))}
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+        <div className="relative inline-flex flex-col items-start">
+          {activeSchemeId === CHRISTMAS_SCHEME_ID && (
+            <img
+              src={CHRISTMAS_ASSETS.gingerbreadGarland}
+              alt=""
+              aria-hidden="true"
+              referrerPolicy="no-referrer"
+              className="pointer-events-none select-none h-7 w-auto object-contain ml-3 -mb-1.5 relative z-10 drop-shadow-[0_3px_6px_rgba(132,68,36,0.2)]"
+            />
+          )}
+          {activeSchemeId === HALLOWEEN_SCHEME_ID && (
+            <img
+              src={HALLOWEEN_ASSETS.blackCats}
+              alt=""
+              aria-hidden="true"
+              referrerPolicy="no-referrer"
+              className="pointer-events-none select-none h-9 w-auto object-contain ml-3 -mb-2 relative z-10 drop-shadow-[0_4px_8px_rgba(52,30,96,0.3)]"
+            />
+          )}
+          <div
+            className="nocturne-tab-group inline-flex flex-wrap items-center gap-1 p-1 rounded-lg border"
+            style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-brass)' }}
+          >
+            {(
+              [
+                { id: 'chat', label: '聊天页面', icon: <MessageSquare size={13} /> },
+                {
+                  id: 'packs',
+                  label: '美化包',
+                  icon: <Package size={13} />,
+                },
+                { id: 'splash', label: '页面美化', icon: <Sparkles size={13} /> },
+                { id: 'guide', label: '美化教程与选择器', icon: <BookOpen size={13} /> },
+              ] as const
+            ).map((item) => {
+              const packCount =
+                item.id === 'packs'
+                  ? globalSchemes.filter(
+                      (s) => s.id !== CHRISTMAS_SCHEME_ID && s.id !== HALLOWEEN_SCHEME_ID
+                    ).length + 2
+                  : 0;
+              const isActiveTab = subTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setSubTab(item.id)}
+                  className={`nocturne-tab-btn ${
+                    isActiveTab ? 'nocturne-tab-btn-active ' : ''
+                  }inline-flex items-center gap-1.5 px-3.5 py-2 text-xs rounded-md transition-colors cursor-pointer`}
+                  style={{
+                    backgroundColor: isActiveTab ? 'var(--bg-elevated)' : 'transparent',
+                    color: isActiveTab ? 'var(--fg-primary)' : 'var(--fg-muted)',
+                  }}
+                >
+                  {item.icon}
+                  <span>{item.label}</span>
+                  {packCount > 0 && (
+                    <span
+                      className="ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] leading-none"
+                      style={{
+                        backgroundColor:
+                          isActiveTab ? 'var(--brass-glow)' : 'rgba(201, 162, 107, 0.14)',
+                        color: isActiveTab ? 'var(--fg-primary)' : 'var(--fg-muted)',
+                      }}
+                    >
+                      {packCount}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
+
+      {/* 子标签 2：美化包（专门收纳小助手「泪」定制与额外精选主题） */}
+      {subTab === 'packs' && (
+        <div className="flex flex-col gap-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 nocturne-panel rounded-xl px-4 py-3.5">
+            <div className="min-w-0">
+              <h2 className="font-display text-sm font-semibold" style={{ color: 'var(--fg-primary)' }}>
+                美化包收藏馆
+              </h2>
+              <p className="text-xs mt-0.5 leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
+                专门收纳美化小助手「泪」为你定制的方案与精选限定主题，一键套用即可同步焕新全站与聊天室（不影响开屏签名动画）。
+              </p>
+            </div>
+            {activeSchemeId && (
+              <button
+                type="button"
+                onClick={() => {
+                  const def = createDefaultDatabase().styleConfig;
+                  onChange({
+                    theme: def.theme,
+                    bgImageUrl: def.bgImageUrl,
+                    overlayOpacity: def.overlayOpacity,
+                    chatBgBlur: def.chatBgBlur,
+                    chatBgBrightness: def.chatBgBrightness,
+                    activeGlobalCssSchemeId: '',
+                  });
+                }}
+                className="nocturne-btn inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border cursor-pointer shrink-0"
+                style={{
+                  borderColor: 'var(--border-brass)',
+                  backgroundColor: 'var(--bg-elevated)',
+                  color: 'var(--fg-secondary)',
+                }}
+              >
+                <RotateCcw size={12} />
+                <span>切回默认外观</span>
+              </button>
+            )}
+          </div>
+
+          {/* 精选内置美化包 */}
+          <div className="flex flex-col gap-2.5">
+            <div className="flex items-center gap-2 px-1">
+              <Sparkles size={13} style={{ color: 'var(--brass)' }} />
+              <span className="text-xs font-medium" style={{ color: 'var(--fg-secondary)' }}>
+                精选限定美化包
+              </span>
+            </div>
+
+            <div
+              className="rounded-2xl border overflow-hidden relative nocturne-panel"
+              style={{
+                borderColor:
+                  activeSchemeId === CHRISTMAS_SCHEME_ID
+                    ? 'var(--accent)'
+                    : 'rgba(220, 152, 168, 0.52)',
+                backgroundImage: `linear-gradient(95deg, rgba(255, 250, 252, 0.9) 0%, rgba(255, 245, 248, 0.62) 52%, rgba(235, 244, 255, 0.28) 100%), url("${CHRISTMAS_ASSETS.appleCardBg}")`,
+                backgroundSize: 'cover',
+                backgroundPosition: 'right center',
+              }}
+            >
+              <div className="p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                  <div className="shrink-0 flex items-center justify-center">
+                    <img
+                      src={CHRISTMAS_ASSETS.bittenApple}
+                      alt="啃了中间的圣诞星雪平安果"
+                      referrerPolicy="no-referrer"
+                      className="w-16 h-16 sm:w-[76px] sm:h-[76px] object-contain drop-shadow-[0_8px_14px_rgba(164,62,88,0.28)] select-none transition-transform duration-300 hover:scale-105 hover:-rotate-3"
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3
+                        className="font-display text-sm sm:text-base font-semibold"
+                        style={{ color: '#461e30' }}
+                      >
+                        圣诞星雪 · 可爱唯美限定主题
+                      </h3>
+                      <span
+                        className="px-2 py-0.5 rounded-full text-[10px] font-medium border"
+                        style={{
+                          backgroundColor: 'rgba(200, 75, 104, 0.14)',
+                          borderColor: 'rgba(200, 75, 104, 0.35)',
+                          color: '#a82f4e',
+                        }}
+                      >
+                        精选
+                      </span>
+                      {activeSchemeId === CHRISTMAS_SCHEME_ID && (
+                        <span
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium"
+                          style={{ backgroundColor: '#c84b68', color: '#fff8fa' }}
+                        >
+                          <img
+                            src={CHRISTMAS_ASSETS.gingerbreadPair}
+                            alt=""
+                            referrerPolicy="no-referrer"
+                            className="w-4 h-3.5 object-contain"
+                          />
+                          <span>使用中</span>
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs mt-1 leading-relaxed" style={{ color: '#6b3f54' }}>
+                      拐杖糖上导航栏、明亮清晰水彩侧边栏、立体榭寄生铃铛输入框，搭配透明啃中苹果卡片与手拉手姜饼人页签。
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const exists = globalSchemes.some((s) => s.id === CHRISTMAS_SCHEME_ID);
+                      if (!exists) {
+                        const christmasScheme: GlobalCssScheme = {
+                          id: CHRISTMAS_SCHEME_ID,
+                          name: CHRISTMAS_SCHEME_NAME,
+                          css: buildChristmasGlobalCss(),
+                          source: 'featured',
+                          summary:
+                            '拐杖糖上导航栏、明亮侧边栏、立体榭寄生铃铛输入框、透明啃中苹果与手拉手姜饼人页签',
+                          previewImageUrl: CHRISTMAS_ASSETS.bittenApple,
+                          bgImageUrl: CHRISTMAS_ASSETS.chatBg,
+                          overlayOpacity: 0.16,
+                          themeMode: 'light',
+                          updatedAt: new Date().toISOString(),
+                        };
+                        onChange({
+                          globalCssSchemes: [christmasScheme, ...globalSchemes],
+                          activeGlobalCssSchemeId: CHRISTMAS_SCHEME_ID,
+                        });
+                      } else {
+                        onChange({ activeGlobalCssSchemeId: CHRISTMAS_SCHEME_ID });
+                      }
+                      setSubTab('splash');
+                    }}
+                    className="nocturne-btn inline-flex items-center gap-1 px-3 py-2 text-xs rounded-full border cursor-pointer"
+                    style={{
+                      borderColor: 'rgba(184, 134, 53, 0.48)',
+                      backgroundColor: 'rgba(255, 255, 255, 0.84)',
+                      color: '#5e3246',
+                    }}
+                  >
+                    <Code2 size={12} />
+                    <span>查看/编辑代码</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChange(buildChristmasThemePatch(styleConfig))}
+                    className="nocturne-btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-full cursor-pointer shadow-md"
+                    style={{
+                      background: 'linear-gradient(135deg, #de5f7e 0%, #b83b58 100%)',
+                      color: '#fff8fa',
+                    }}
+                  >
+                    <Sparkles size={13} />
+                    <span>
+                      {activeSchemeId === CHRISTMAS_SCHEME_ID ? '重新套用' : '套用此美化包'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {/* 底部连体姜饼人装饰丝带 */}
+              <div
+                className="px-4 py-1.5 border-t flex items-center justify-between gap-3"
+                style={{
+                  borderColor: 'rgba(220, 168, 178, 0.34)',
+                  backgroundColor: 'rgba(255, 248, 250, 0.62)',
+                }}
+              >
+                <span className="text-[11px] font-medium" style={{ color: '#8f4a62' }}>
+                  含：拐杖糖顶栏 · 榭寄生铃铛输入框 · 透明啃中苹果 · 手拉手姜饼人
+                </span>
+                <img
+                  src={CHRISTMAS_ASSETS.gingerbreadGarland}
+                  alt="连着的姜饼人装饰"
+                  referrerPolicy="no-referrer"
+                  className="h-9 w-auto object-contain drop-shadow-[0_3px_6px_rgba(132,68,36,0.18)] shrink-0"
+                />
+              </div>
+            </div>
+
+            {/* 万圣节限定美化包：星夜巫踪 · 幻梦万圣 */}
+            <div
+              className="rounded-2xl border overflow-hidden relative nocturne-panel"
+              style={{
+                borderColor:
+                  activeSchemeId === HALLOWEEN_SCHEME_ID
+                    ? 'var(--accent)'
+                    : 'rgba(154, 122, 212, 0.56)',
+                backgroundImage: `linear-gradient(95deg, rgba(250, 246, 255, 0.92) 0%, rgba(242, 234, 255, 0.66) 52%, rgba(255, 242, 224, 0.34) 100%), url("${HALLOWEEN_ASSETS.chatBg}")`,
+                backgroundSize: 'cover',
+                backgroundPosition: 'right center',
+              }}
+            >
+              <div className="p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                  <div className="shrink-0 flex items-center justify-center">
+                    <img
+                      src={HALLOWEEN_ASSETS.pumpkin}
+                      alt="星夜巫踪可爱南瓜"
+                      referrerPolicy="no-referrer"
+                      className="w-16 h-16 sm:w-[76px] sm:h-[76px] object-contain drop-shadow-[0_8px_14px_rgba(78,48,132,0.28)] select-none transition-transform duration-300 hover:scale-105 hover:-rotate-3"
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3
+                        className="font-display text-sm sm:text-base font-semibold"
+                        style={{ color: '#2f1d4e' }}
+                      >
+                        星夜巫踪 · 幻梦万圣限定主题
+                      </h3>
+                      <span
+                        className="px-2 py-0.5 rounded-full text-[10px] font-medium border"
+                        style={{
+                          backgroundColor: 'rgba(118, 84, 196, 0.14)',
+                          borderColor: 'rgba(118, 84, 196, 0.38)',
+                          color: '#5a38a4',
+                        }}
+                      >
+                        精选
+                      </span>
+                      {activeSchemeId === HALLOWEEN_SCHEME_ID && (
+                        <span
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium"
+                          style={{ backgroundColor: '#5f3ca8', color: '#fff8ee' }}
+                        >
+                          <img
+                            src={HALLOWEEN_ASSETS.blackCats}
+                            alt=""
+                            referrerPolicy="no-referrer"
+                            className="w-5 h-3 object-contain"
+                          />
+                          <span>使用中</span>
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs mt-1 leading-relaxed" style={{ color: '#563c78' }}>
+                      女巫星空扫帚顶栏、古堡小幽灵与萌蝙蝠背景、透明南瓜功能卡、可爱黑猫尖耳页签，搭配左侧蛛网蝴蝶与右侧吐丝小蜘蛛输入框。
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const exists = globalSchemes.some((s) => s.id === HALLOWEEN_SCHEME_ID);
+                      if (!exists) {
+                        const halloweenScheme: GlobalCssScheme = {
+                          id: HALLOWEEN_SCHEME_ID,
+                          name: HALLOWEEN_SCHEME_NAME,
+                          css: buildHalloweenGlobalCss(),
+                          source: 'featured',
+                          summary:
+                            '女巫星空扫帚顶栏、古堡小幽灵蝙蝠、透明南瓜功能卡、可爱黑猫页签、蛛网蝴蝶与吐丝小蜘蛛输入框',
+                          previewImageUrl: HALLOWEEN_ASSETS.pumpkin,
+                          bgImageUrl: HALLOWEEN_ASSETS.chatBg,
+                          overlayOpacity: 0.14,
+                          themeMode: 'light',
+                          updatedAt: new Date().toISOString(),
+                        };
+                        onChange({
+                          globalCssSchemes: [halloweenScheme, ...globalSchemes],
+                          activeGlobalCssSchemeId: HALLOWEEN_SCHEME_ID,
+                        });
+                      } else {
+                        onChange({ activeGlobalCssSchemeId: HALLOWEEN_SCHEME_ID });
+                      }
+                      setSubTab('splash');
+                    }}
+                    className="nocturne-btn inline-flex items-center gap-1 px-3 py-2 text-xs rounded-full border cursor-pointer"
+                    style={{
+                      borderColor: 'rgba(184, 134, 53, 0.48)',
+                      backgroundColor: 'rgba(255, 255, 255, 0.86)',
+                      color: '#482d76',
+                    }}
+                  >
+                    <Code2 size={12} />
+                    <span>查看/编辑代码</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChange(buildHalloweenThemePatch(styleConfig))}
+                    className="nocturne-btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-full cursor-pointer shadow-md"
+                    style={{
+                      background: 'linear-gradient(135deg, #8662d6 0%, #5838a4 100%)',
+                      color: '#fff8ee',
+                    }}
+                  >
+                    <Sparkles size={13} />
+                    <span>
+                      {activeSchemeId === HALLOWEEN_SCHEME_ID ? '重新套用' : '套用此美化包'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {/* 底部可爱黑猫装饰丝带 */}
+              <div
+                className="px-4 py-1.5 border-t flex items-center justify-between gap-3"
+                style={{
+                  borderColor: 'rgba(164, 134, 214, 0.34)',
+                  backgroundColor: 'rgba(246, 240, 255, 0.66)',
+                }}
+              >
+                <span className="text-[11px] font-medium" style={{ color: '#5c3c8c' }}>
+                  含：女巫星空顶栏 · 蛛网蝴蝶与小蜘蛛输入框 · 南瓜功能卡 · 可爱黑猫页签
+                </span>
+                <img
+                  src={HALLOWEEN_ASSETS.blackCats}
+                  alt="可爱黑猫装饰"
+                  referrerPolicy="no-referrer"
+                  className="h-9 w-auto object-contain drop-shadow-[0_3px_6px_rgba(52,30,96,0.22)] shrink-0"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* 小助手「泪」与自建美化包 */}
+          <div className="flex flex-col gap-2.5">
+            <div className="flex items-center justify-between gap-2 px-1">
+              <div className="flex items-center gap-2">
+                <Package size={13} style={{ color: 'var(--brass)' }} />
+                <span className="text-xs font-medium" style={{ color: 'var(--fg-secondary)' }}>
+                  小助手「泪」与专属美化包（
+                  {
+                    globalSchemes.filter(
+                      (s) => s.id !== CHRISTMAS_SCHEME_ID && s.id !== HALLOWEEN_SCHEME_ID
+                    ).length
+                  }
+                  ）
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  handleCreateScheme('', '专属美化包');
+                  setSubTab('splash');
+                }}
+                className="nocturne-btn inline-flex items-center gap-1 px-2.5 py-1 text-[11px] rounded-md border cursor-pointer"
+                style={{
+                  borderColor: 'var(--border-brass)',
+                  color: 'var(--brass)',
+                  backgroundColor: 'var(--bg-surface)',
+                }}
+              >
+                <Plus size={12} />
+                <span>新建美化包</span>
+              </button>
+            </div>
+
+            {(() => {
+              const userPacks = globalSchemes.filter(
+                (s) => s.id !== CHRISTMAS_SCHEME_ID && s.id !== HALLOWEEN_SCHEME_ID
+              );
+              if (userPacks.length === 0) {
+                return (
+                  <div
+                    className="rounded-2xl border border-dashed p-8 text-center flex flex-col items-center gap-3 nocturne-panel"
+                    style={{
+                      borderColor: 'var(--border-brass)',
+                      backgroundColor: 'var(--bg-surface)',
+                    }}
+                  >
+                    <div
+                      className="w-11 h-11 rounded-2xl flex items-center justify-center border"
+                      style={{
+                        backgroundColor: 'var(--bg-elevated)',
+                        borderColor: 'var(--border-brass)',
+                        color: 'var(--brass)',
+                      }}
+                    >
+                      <Package size={18} />
+                    </div>
+                    <div className="max-w-md flex flex-col gap-1">
+                      <p className="text-sm font-medium" style={{ color: 'var(--fg-primary)' }}>
+                        还没有收藏的专属美化包
+                      </p>
+                      <p className="text-xs leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
+                        前往聊天室找美化小助手「泪 · 星冕占卜师」描述想要的风格，点击回复卡片里的「允许应用并保存至美化包」，成品就会自动收录在这里。
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSubTab('splash')}
+                      className="nocturne-btn inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs rounded-lg border cursor-pointer"
+                      style={{
+                        borderColor: 'var(--border-brass)',
+                        backgroundColor: 'var(--bg-elevated)',
+                        color: 'var(--fg-secondary)',
+                      }}
+                    >
+                      <Code2 size={12} />
+                      <span>前往页面美化手动创建</span>
+                    </button>
+                  </div>
+                );
+              }
+
+              return (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {userPacks.map((scheme) => {
+                    const isActive = scheme.id === activeSchemeId;
+                    const meta = getSchemeSourceMeta(scheme);
+                    const swatch = extractCssSwatch(scheme.css || '');
+                    const updatedDate = scheme.updatedAt
+                      ? new Date(scheme.updatedAt).toLocaleDateString('zh-CN')
+                      : '';
+                    return (
+                      <div
+                        key={scheme.id}
+                        className="nocturne-panel nocturne-feature-card rounded-2xl border overflow-hidden flex flex-col transition-all"
+                        style={{
+                          borderColor: isActive ? 'var(--accent)' : 'var(--border-brass)',
+                          backgroundColor: 'var(--bg-surface)',
+                        }}
+                      >
+                        {/* 缩略预览区 */}
+                        {scheme.previewImageUrl ? (
+                          <div
+                            className="h-28 relative overflow-hidden border-b"
+                            style={{ borderColor: 'var(--border-brass)' }}
+                          >
+                            <img
+                              src={scheme.previewImageUrl}
+                              alt={scheme.name}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                        ) : (
+                          <div
+                            className="h-28 relative overflow-hidden border-b p-3 flex flex-col justify-between"
+                            style={{
+                              borderColor: 'var(--border-brass)',
+                              background: swatch.canvas,
+                            }}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-1.5">
+                                <span
+                                  className="w-3 h-3 rounded-full border border-white/40"
+                                  style={{ background: swatch.accent }}
+                                />
+                                <span
+                                  className="w-3 h-3 rounded-full border border-white/40"
+                                  style={{ background: swatch.brass }}
+                                />
+                              </div>
+                              <span
+                                className="px-2 py-0.5 rounded-full text-[10px] border backdrop-blur-sm"
+                                style={{
+                                  backgroundColor: meta.bg,
+                                  color: meta.color,
+                                  borderColor: meta.border,
+                                }}
+                              >
+                                {meta.label}
+                              </span>
+                            </div>
+                            <div className="flex flex-col gap-1.5">
+                              <div
+                                className="h-3.5 w-3/5 rounded-full opacity-85"
+                                style={{
+                                  backgroundColor: 'rgba(255,255,255,0.22)',
+                                  border: `1px solid ${swatch.brass}`,
+                                }}
+                              />
+                              <div
+                                className="h-3.5 w-2/5 rounded-full self-end opacity-90"
+                                style={{ background: swatch.accent }}
+                              />
+                            </div>
+                          </div>
+                        )}
+
+                        {/* 信息与操作 */}
+                        <div className="p-4 flex flex-col gap-3 flex-1">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <h3
+                                  className="font-display text-sm font-semibold truncate"
+                                  style={{ color: 'var(--fg-primary)' }}
+                                >
+                                  {scheme.name}
+                                </h3>
+                                {isActive && (
+                                  <span
+                                    className="px-1.5 py-0.5 rounded-full text-[10px] font-medium shrink-0"
+                                    style={{
+                                      backgroundColor: 'var(--accent)',
+                                      color: 'var(--accent-fg)',
+                                    }}
+                                  >
+                                    使用中
+                                  </span>
+                                )}
+                              </div>
+                              <p
+                                className="text-xs mt-1 leading-relaxed line-clamp-2"
+                                style={{ color: 'var(--fg-muted)' }}
+                              >
+                                {scheme.summary ||
+                                  (scheme.source === 'lei'
+                                    ? '由美化小助手「泪」定制生成并保存至美化包'
+                                    : '自定义全站 CSS 美化方案')}
+                                {updatedDate ? ` · ${updatedDate}` : ''}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteScheme(scheme.id)}
+                              title="删除美化包"
+                              className="p-1.5 rounded-lg border cursor-pointer shrink-0 hover:opacity-80"
+                              style={{
+                                borderColor: 'var(--border-brass)',
+                                color: 'var(--fg-muted)',
+                                backgroundColor: 'var(--bg-elevated)',
+                              }}
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 mt-auto pt-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const patch: Partial<GlobalStyleConfig> = {
+                                  activeGlobalCssSchemeId: scheme.id,
+                                };
+                                if (typeof scheme.bgImageUrl === 'string') {
+                                  patch.bgImageUrl = scheme.bgImageUrl;
+                                }
+                                if (typeof scheme.overlayOpacity === 'number') {
+                                  patch.overlayOpacity = scheme.overlayOpacity;
+                                }
+                                if (scheme.themeMode) {
+                                  patch.theme = scheme.themeMode;
+                                }
+                                onChange(patch);
+                              }}
+                              className="nocturne-btn-primary inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-lg cursor-pointer"
+                              style={{
+                                backgroundColor: isActive ? 'var(--brass-glow)' : 'var(--accent)',
+                                color: isActive ? 'var(--fg-primary)' : 'var(--accent-fg)',
+                                border: isActive ? '1px solid var(--accent)' : 'none',
+                              }}
+                            >
+                              {isActive ? <Check size={12} /> : <Sparkles size={12} />}
+                              <span>{isActive ? '当前使用中' : '套用此美化包'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onChange({ activeGlobalCssSchemeId: scheme.id });
+                                setSubTab('splash');
+                              }}
+                              className="nocturne-btn inline-flex items-center gap-1 px-3 py-1.5 text-xs rounded-lg border cursor-pointer"
+                              style={{
+                                borderColor: 'var(--border-brass)',
+                                backgroundColor: 'var(--bg-elevated)',
+                                color: 'var(--fg-secondary)',
+                              }}
+                            >
+                              <Code2 size={12} />
+                              <span>查看/编辑代码</span>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
+          </div>
+        </div>
+      )}
 
       {/* 子标签 1：聊天页面美化 */}
       {subTab === 'chat' && (
@@ -611,7 +1344,10 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
               <label className="block text-xs mb-1.5" style={{ color: 'var(--fg-secondary)' }}>
                 全局风格体系
               </label>
-              <div className="grid grid-cols-3 gap-2">
+              <div
+                className="nocturne-tab-group grid grid-cols-3 gap-1.5 p-1 rounded-lg border"
+                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-brass)' }}
+              >
                 <button
                   type="button"
                   onClick={() =>
@@ -623,7 +1359,9 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
                       splashBgImageUrl: ASSET_URLS.splashDesk,
                     })
                   }
-                  className="py-2 px-2 text-xs rounded-lg border transition-colors whitespace-nowrap cursor-pointer"
+                  className={`nocturne-tab-btn ${
+                    themeStyle === 'gothic' ? 'nocturne-tab-btn-active ' : ''
+                  }py-2 px-2 text-xs rounded-md border transition-colors whitespace-nowrap cursor-pointer`}
                   style={{
                     borderColor: themeStyle === 'gothic' ? '#7b2432' : 'var(--border-brass)',
                     backgroundColor: themeStyle === 'gothic' ? '#7b2432' : 'var(--bg-input)',
@@ -642,7 +1380,9 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
                       splashBgImageUrl: ASSET_URLS.chineseDesk,
                     })
                   }
-                  className="py-2 px-2 text-xs rounded-lg border transition-colors whitespace-nowrap cursor-pointer"
+                  className={`nocturne-tab-btn ${
+                    isChineseStyle ? 'nocturne-tab-btn-active ' : ''
+                  }py-2 px-2 text-xs rounded-md border transition-colors whitespace-nowrap cursor-pointer`}
                   style={{
                     borderColor: isChineseStyle ? '#1d4e3f' : 'var(--border-brass)',
                     backgroundColor: isChineseStyle ? '#1d4e3f' : 'var(--bg-input)',
@@ -661,7 +1401,9 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
                       splashBgImageUrl: ASSET_URLS.cyberScreen,
                     })
                   }
-                  className="py-2 px-2 text-xs rounded-lg border transition-colors whitespace-nowrap cursor-pointer"
+                  className={`nocturne-tab-btn ${
+                    isCyberStyle ? 'nocturne-tab-btn-active ' : ''
+                  }py-2 px-2 text-xs rounded-md border transition-colors whitespace-nowrap cursor-pointer`}
                   style={{
                     borderColor: isCyberStyle ? '#5b4bdb' : 'var(--border-brass)',
                     backgroundColor: isCyberStyle ? '#5b4bdb' : 'var(--bg-input)',
@@ -677,7 +1419,10 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
               <label className="block text-xs mb-1.5" style={{ color: 'var(--fg-secondary)' }}>
                 全局明暗配色
               </label>
-              <div className="flex items-center gap-2">
+              <div
+                className="nocturne-tab-group flex items-center gap-1.5 p-1 rounded-lg border"
+                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-brass)' }}
+              >
                 <button
                   type="button"
                   onClick={() =>
@@ -687,7 +1432,9 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
                       overlayOpacity: isChineseStyle ? 0.88 : isCyberStyle ? 0.84 : 0.56,
                     })
                   }
-                  className="flex-1 py-2 text-xs rounded-lg border cursor-pointer"
+                  className={`nocturne-tab-btn ${
+                    styleConfig.theme === 'dark' ? 'nocturne-tab-btn-active ' : ''
+                  }flex-1 py-2 text-xs rounded-md border cursor-pointer`}
                   style={{
                     borderColor:
                       styleConfig.theme === 'dark' ? 'var(--accent)' : 'var(--border-brass)',
@@ -701,7 +1448,9 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
                 <button
                   type="button"
                   onClick={() => onChange({ theme: 'light', overlayOpacity: 0.9 })}
-                  className="flex-1 py-2 text-xs rounded-lg border cursor-pointer"
+                  className={`nocturne-tab-btn ${
+                    styleConfig.theme === 'light' ? 'nocturne-tab-btn-active ' : ''
+                  }flex-1 py-2 text-xs rounded-md border cursor-pointer`}
                   style={{
                     borderColor:
                       styleConfig.theme === 'light' ? 'var(--accent)' : 'var(--border-brass)',
@@ -719,7 +1468,10 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
               <label className="block text-xs mb-1.5" style={{ color: 'var(--fg-secondary)' }}>
                 桌面烛光氛围色调
               </label>
-              <div className="grid grid-cols-3 gap-2">
+              <div
+                className="nocturne-tab-group grid grid-cols-3 gap-1.5 p-1 rounded-lg border"
+                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-brass)' }}
+              >
                 {(
                   [
                     { id: 'parchment', label: '暖烛羊皮' },
@@ -731,7 +1483,9 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
                     key={item.id}
                     type="button"
                     onClick={() => onChange({ splashCardStyle: item.id })}
-                    className="py-2 text-xs rounded-lg border cursor-pointer"
+                    className={`nocturne-tab-btn ${
+                      splashStyle === item.id ? 'nocturne-tab-btn-active ' : ''
+                    }py-2 text-xs rounded-md border cursor-pointer`}
                     style={{
                       borderColor:
                         splashStyle === item.id ? 'var(--accent)' : 'var(--border-brass)',
@@ -1019,12 +1773,15 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div
+                className="nocturne-tab-group inline-flex flex-wrap items-center gap-1.5 p-1 rounded-lg border shrink-0"
+                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-brass)' }}
+              >
                 {activeSchemeId && (
                   <button
                     type="button"
                     onClick={() => onChange({ activeGlobalCssSchemeId: '' })}
-                    className="nocturne-btn px-3 py-1.5 text-xs rounded-lg border cursor-pointer"
+                    className="nocturne-tab-btn px-3 py-1.5 text-xs rounded-md border cursor-pointer"
                     style={{ borderColor: 'var(--border-brass)', color: 'var(--fg-secondary)' }}
                   >
                     停用代码美化
@@ -1033,7 +1790,7 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
                 <button
                   type="button"
                   onClick={() => handleCreateScheme('', '全局方案')}
-                  className="nocturne-btn-primary inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-lg cursor-pointer"
+                  className="nocturne-tab-btn nocturne-tab-btn-active inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-md cursor-pointer"
                   style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
                 >
                   <Plus size={13} />

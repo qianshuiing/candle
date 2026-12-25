@@ -1,4 +1,4 @@
-import { Check, Copy } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Copy, Palette } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 
 interface MarkdownBlockProps {
@@ -51,6 +51,180 @@ function CodeBlock({ language, code }: { language: string; code: string }) {
       >
         <code>{code}</code>
       </pre>
+    </div>
+  );
+}
+
+function extractCssVarMap(css: string): Record<string, string> {
+  const vars: Record<string, string> = {};
+  const re = /(--[a-zA-Z0-9-]+)\s*:\s*([^;}\n]+)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(css)) !== null) {
+    vars[m[1].trim()] = m[2].trim();
+  }
+  return vars;
+}
+
+function isColorLike(val: string | undefined): boolean {
+  if (!val) return false;
+  return /^(#|rgb\(|rgba\(|hsl\(|hsla\(|linear-gradient\(|radial-gradient\()/i.test(val.trim());
+}
+
+function ThemeCssPreviewBlock({ name, code }: { name: string; code: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const vars = extractCssVarMap(code);
+
+  const canvasBg = vars['--bg-canvas'] || '#0e1124';
+  const surfaceBg = vars['--bg-surface'] || 'rgba(22, 26, 52, 0.92)';
+  const elevatedBg = vars['--bg-elevated'] || 'rgba(32, 38, 72, 0.95)';
+  const fgPrimary = vars['--fg-primary'] || '#e8efff';
+  const fgSecondary = vars['--fg-secondary'] || '#bac9e8';
+  const accent = vars['--accent'] || '#7ea8ff';
+  const accentFg = vars['--accent-fg'] || '#090d1f';
+  const brass = vars['--brass'] || '#a8c6ff';
+  const borderColor = vars['--border-brass'] || 'rgba(138, 174, 255, 0.34)';
+
+  const swatches = [
+    { label: '底色', value: vars['--bg-canvas'] },
+    { label: '卡片', value: vars['--bg-surface'] },
+    { label: '强调', value: vars['--accent'] },
+    { label: '高光', value: vars['--brass'] },
+    { label: '文字', value: vars['--fg-primary'] },
+  ].filter((s) => isColorLike(s.value));
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  return (
+    <div
+      className="my-3 rounded-xl border overflow-hidden not-italic shadow-sm"
+      style={{
+        borderColor,
+        background: canvasBg,
+      }}
+    >
+      <div
+        className="flex items-center justify-between gap-2 px-3.5 py-2 border-b text-[11px]"
+        style={{
+          borderColor,
+          background: elevatedBg,
+          color: fgSecondary,
+        }}
+      >
+        <div className="flex items-center gap-1.5 min-w-0">
+          <Palette size={13} style={{ color: brass }} className="shrink-0" />
+          <span className="font-medium truncate" style={{ color: fgPrimary }}>
+            美化效果预览 · {name}
+          </span>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => void handleCopy()}
+            className="inline-flex items-center gap-1 hover:opacity-80 cursor-pointer"
+            style={{ color: copied ? '#6ee7b7' : brass }}
+          >
+            {copied ? <Check size={12} /> : <Copy size={12} />}
+            <span>{copied ? '已复制' : '复制'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            className="inline-flex items-center gap-0.5 hover:opacity-80 cursor-pointer"
+            style={{ color: fgSecondary }}
+          >
+            <span>{expanded ? '收起代码' : '查看 CSS'}</span>
+            {expanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+          </button>
+        </div>
+      </div>
+
+      {/* 微缩效果预览画板 */}
+      <div className="p-3.5 flex flex-col gap-3">
+        <div
+          className="rounded-lg border p-3 flex flex-col gap-2"
+          style={{
+            background: surfaceBg,
+            borderColor,
+          }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <span
+                className="w-2.5 h-2.5 rounded-full"
+                style={{ background: accent }}
+              />
+              <span className="text-xs font-medium" style={{ color: fgPrimary }}>
+                界面质感示意
+              </span>
+            </div>
+            <span
+              className="px-2 py-0.5 rounded-md text-[10px] font-medium"
+              style={{
+                background: accent,
+                color: accentFg,
+              }}
+            >
+              主按钮
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <div
+              className="flex-1 rounded-md border px-2.5 py-1.5 text-[11px] truncate"
+              style={{
+                background: elevatedBg,
+                borderColor,
+                color: fgSecondary,
+              }}
+            >
+              气泡与卡片将随方案即时换装
+            </div>
+          </div>
+        </div>
+
+        {swatches.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            {swatches.map((sw) => (
+              <div
+                key={sw.label}
+                className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-[10px]"
+                style={{
+                  borderColor,
+                  background: elevatedBg,
+                  color: fgSecondary,
+                }}
+              >
+                <span
+                  className="w-3 h-3 rounded-sm border shrink-0"
+                  style={{ background: sw.value, borderColor: 'rgba(255,255,255,0.22)' }}
+                />
+                <span>{sw.label}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {expanded && (
+        <pre
+          className="p-3.5 border-t text-xs font-mono-code overflow-x-auto leading-relaxed whitespace-pre max-h-72 overflow-y-auto"
+          style={{
+            borderColor,
+            backgroundColor: 'rgba(6, 8, 18, 0.92)',
+            color: fgPrimary,
+          }}
+        >
+          <code>{code}</code>
+        </pre>
+      )}
     </div>
   );
 }
@@ -382,7 +556,7 @@ function renderProseBlock(blockText: string, keyPrefix: string): ReactNode[] {
 
 export function MarkdownBlock({ text }: MarkdownBlockProps) {
   const parts: ReactNode[] = [];
-  const fenceRegex = /```([a-zA-Z0-9_+-]*)\n?([\s\S]*?)```/g;
+  const fenceRegex = /```([^\n`]*)\r?\n([\s\S]*?)```/g;
 
   let lastIndex = 0;
   let match: RegExpExecArray | null;
@@ -393,9 +567,17 @@ export function MarkdownBlock({ text }: MarkdownBlockProps) {
       const prose = text.slice(lastIndex, match.index);
       parts.push(...renderProseBlock(prose, `prose-${idx++}`));
     }
-    const lang = (match[1] || '').trim();
+    const rawInfo = (match[1] || '').trim();
     const code = (match[2] || '').replace(/\n$/, '');
-    parts.push(<CodeBlock key={`code-${idx++}`} language={lang} code={code} />);
+    const themeMatch = rawInfo.match(/^(?:css:)?nocturne-theme(?::(.+))?$/i);
+    if (themeMatch) {
+      const schemeName = (themeMatch[1] || '').trim() || '星冕美化方案';
+      parts.push(
+        <ThemeCssPreviewBlock key={`theme-${idx++}`} name={schemeName} code={code} />
+      );
+    } else {
+      parts.push(<CodeBlock key={`code-${idx++}`} language={rawInfo} code={code} />);
+    }
     lastIndex = fenceRegex.lastIndex;
   }
 

@@ -142,7 +142,7 @@ export function BrandEmblem({
 
   return (
     <span
-      className={`inline-flex items-center justify-center rounded-lg overflow-hidden shrink-0 select-none ${className}`}
+      className={`nocturne-brand-emblem inline-flex items-center justify-center rounded-lg overflow-hidden shrink-0 select-none ${className}`}
       style={{
         width: size,
         height: size,
@@ -153,7 +153,7 @@ export function BrandEmblem({
       <img
         src={BRAND_ICON_URL}
         alt="夜游 NOCTURNE 徽章"
-        className="w-full h-full object-cover scale-[1.18]"
+        className="nocturne-brand-emblem-img w-full h-full object-cover scale-[1.18]"
         draggable={false}
       />
     </span>

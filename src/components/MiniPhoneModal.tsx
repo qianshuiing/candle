@@ -3,8 +3,8 @@ import {
   ArrowRightLeft,
   Battery,
   BookText,
-  Coffee,
   Gift,
+  Grid2x2,
   Heart,
   Images,
   Maximize2,
@@ -58,9 +58,17 @@ import {
   resolvePhoneBackground,
 } from '../utils/phoneSync';
 import { formatTimeShort, generateId } from '../utils/storage';
+import {
+  PhoneAppsHub,
+  PhoneForumApp,
+  PhoneMemoApp,
+  PhoneScheduleApp,
+  PhoneWalletApp,
+  type PhoneSubAppTarget,
+} from './PhoneExtraApps';
 
-type PhoneDockTab = 'contacts' | 'moments' | 'shop' | 'companion' | 'theme';
-type PhoneOverlayTool = 'none' | 'memo' | 'gallery';
+type PhoneDockTab = 'contacts' | 'moments' | 'shop' | 'apps' | 'theme';
+type PhoneOverlayTool = 'none' | 'memo' | 'gallery' | 'companion' | 'wallet' | 'forum' | 'schedule';
 
 interface MiniPhoneModalProps {
   open: boolean;
@@ -193,6 +201,10 @@ export function MiniPhoneModal({
   const castMembers = Array.isArray(character.castMembers) ? character.castMembers : [];
   const phoneGroups = Array.isArray(character.phoneGroups) ? character.phoneGroups : [];
   const balance = typeof activeBranch.phoneBalance === 'number' ? activeBranch.phoneBalance : 1000;
+  const transactions = Array.isArray(activeBranch.phoneTransactions) ? activeBranch.phoneTransactions : [];
+  const forumPosts = Array.isArray(activeBranch.phoneForumPosts) ? activeBranch.phoneForumPosts : [];
+  const schedules = Array.isArray(activeBranch.phoneSchedules) ? activeBranch.phoneSchedules : [];
+  const memoNotes = Array.isArray(activeBranch.phoneMemoNotes) ? activeBranch.phoneMemoNotes : [];
   const moments = Array.isArray(activeBranch.phoneMoments) ? activeBranch.phoneMoments : [];
   const inventory = Array.isArray(activeBranch.phoneInventory) ? activeBranch.phoneInventory : [];
   const customGoods = Array.isArray(activeBranch.phoneCustomGoods) ? activeBranch.phoneCustomGoods : [];
@@ -484,8 +496,22 @@ export function MiniPhoneModal({
       flashNotice('余额不足，可前往「购物」页快速充值。');
       return;
     }
-    onPatchBranch({ phoneBalance: balance - amt });
     const remark = transferNote.trim();
+    onPatchBranch({
+      phoneBalance: balance - amt,
+      phoneTransactions: [
+        {
+          id: generateId('tx'),
+          type: 'transfer' as const,
+          title: `转账给 ${activeThread.name}`,
+          amount: amt,
+          note: remark || undefined,
+          counterparty: activeThread.name,
+          timestamp: new Date().toISOString(),
+        },
+        ...transactions,
+      ].slice(0, 80),
+    });
     setTransferNote('');
     setChatTool('none');
     await onSendOnlineMessage({
@@ -548,8 +574,27 @@ export function MiniPhoneModal({
     onPatchBranch({
       phoneBalance: balance - item.price,
       phoneInventory: [owned, ...inventory],
+      phoneTransactions: [
+        {
+          id: generateId('tx'),
+          type: 'purchase' as const,
+          title: `购买 ${item.icon} ${item.name}`,
+          amount: item.price,
+          note: item.category,
+          timestamp: new Date().toISOString(),
+        },
+        ...transactions,
+      ].slice(0, 80),
     });
-    flashNotice(`已购买「${item.name}」，已放入礼盒，可随时送给角色。`);
+    flashNotice(`已购买「${item.name}」，已放入礼盒并记入钱包账单。`);
+  };
+
+  const handleMentionInChat = (text: string) => {
+    setOverlayTool('none');
+    setDockTab('contacts');
+    setActiveThreadId('main');
+    setDraft(text);
+    flashNotice('已填入与主角的聊天输入框，确认后即可发送。');
   };
 
   const handleAddCustomGood = () => {
@@ -875,9 +920,17 @@ export function MiniPhoneModal({
             <div className="min-w-0">
               <p className="text-xs font-semibold truncate" style={{ color: 'var(--fg-primary)' }}>
                 {overlayTool === 'memo'
-                  ? '备忘录（同步分支记忆）'
+                  ? '备忘录'
                   : overlayTool === 'gallery'
                   ? `相册（${phonePhotos.length}）`
+                  : overlayTool === 'wallet'
+                  ? '钱包与账单'
+                  : overlayTool === 'forum'
+                  ? '论坛 / 微博'
+                  : overlayTool === 'schedule'
+                  ? '日程提醒'
+                  : overlayTool === 'companion'
+                  ? '陪伴小剧场'
                   : dockTab === 'contacts'
                   ? activeThread
                     ? activeThread.name
@@ -886,8 +939,8 @@ export function MiniPhoneModal({
                   ? '圈子'
                   : dockTab === 'shop'
                   ? '好物商城'
-                  : dockTab === 'companion'
-                  ? '陪伴小剧场'
+                  : dockTab === 'apps'
+                  ? '应用中心'
                   : '小手机美化'}
               </p>
               {overlayTool === 'none' && dockTab === 'contacts' && activeThread && (
@@ -1062,22 +1115,49 @@ export function MiniPhoneModal({
         <div className="relative z-10 flex-1 overflow-y-auto px-3 py-3 flex flex-col gap-2.5">
           {/* ====== 备忘录工具 ====== */}
           {overlayTool === 'memo' && (
-            <div className="flex flex-col gap-2 h-full">
-              <p className="text-[11px]" style={{ color: 'var(--fg-muted)' }}>
-                与分支「{activeBranch.name}」的短期记忆实时互通，编辑自动保存。
-              </p>
-              <textarea
-                value={activeBranch.memoryNotes || ''}
-                onChange={(e) => onPatchBranch({ memoryNotes: e.target.value })}
-                placeholder="记录剧情线索、线上约定或提醒…"
-                className="flex-1 w-full rounded-2xl border p-3 text-xs leading-relaxed outline-none resize-none"
-                style={{
-                  backgroundColor: 'var(--bg-elevated)',
-                  borderColor: 'var(--border-brass)',
-                  color: 'var(--fg-primary)',
-                }}
-              />
-            </div>
+            <PhoneMemoApp
+              activeBranch={activeBranch}
+              phoneAccent={phoneAccent}
+              onPatchBranch={onPatchBranch}
+            />
+          )}
+
+          {/* ====== 钱包账单 ====== */}
+          {overlayTool === 'wallet' && (
+            <PhoneWalletApp
+              balance={balance}
+              transactions={transactions}
+              phoneAccent={phoneAccent}
+              onPatchBranch={onPatchBranch}
+              onNotice={flashNotice}
+            />
+          )}
+
+          {/* ====== 论坛 / 微博 ====== */}
+          {overlayTool === 'forum' && (
+            <PhoneForumApp
+              character={character}
+              activeBranch={activeBranch}
+              userName={userName}
+              worldbook={worldbook}
+              apiEndpoints={apiEndpoints}
+              modelConfig={modelConfig}
+              phoneAccent={phoneAccent}
+              onPatchBranch={onPatchBranch}
+              onMentionInChat={handleMentionInChat}
+              onNotice={flashNotice}
+            />
+          )}
+
+          {/* ====== 日程提醒 ====== */}
+          {overlayTool === 'schedule' && (
+            <PhoneScheduleApp
+              schedules={schedules}
+              phoneAccent={phoneAccent}
+              onPatchBranch={onPatchBranch}
+              onMentionInChat={handleMentionInChat}
+              onNotice={flashNotice}
+            />
           )}
 
           {/* ====== 相册工具 ====== */}
@@ -1590,8 +1670,20 @@ export function MiniPhoneModal({
                   <button
                     type="button"
                     onClick={() => {
-                      onPatchBranch({ phoneBalance: balance + 500 });
-                      flashNotice('已充值 ¥500。');
+                      onPatchBranch({
+                        phoneBalance: balance + 500,
+                        phoneTransactions: [
+                          {
+                            id: generateId('tx'),
+                            type: 'topup' as const,
+                            title: '快速充值 ¥500',
+                            amount: 500,
+                            timestamp: new Date().toISOString(),
+                          },
+                          ...transactions,
+                        ].slice(0, 80),
+                      });
+                      flashNotice('已充值 ¥500 并记入钱包账单。');
                     }}
                     className="px-2 py-1 rounded-lg border text-[10px] cursor-pointer"
                     style={{ borderColor: 'var(--border-brass)', color: 'var(--brass)' }}
@@ -1801,8 +1893,23 @@ export function MiniPhoneModal({
             </div>
           )}
 
-          {/* ====== TAB 4: 陪伴（小剧场） ====== */}
-          {overlayTool === 'none' && dockTab === 'companion' && (
+          {/* ====== TAB 4: 应用中心（含识别报告 & 扩展子应用） ====== */}
+          {overlayTool === 'none' && dockTab === 'apps' && (
+            <PhoneAppsHub
+              phoneAccent={phoneAccent}
+              balance={balance}
+              forumCount={forumPosts.length}
+              schedulePendingCount={schedules.filter((s) => !s.done).length}
+              memoCount={memoNotes.length}
+              photoCount={phonePhotos.length}
+              theaterCount={theaters.length}
+              report={character.phoneDetection}
+              onOpenApp={(target: PhoneSubAppTarget) => setOverlayTool(target)}
+            />
+          )}
+
+          {/* ====== 陪伴（小剧场） ====== */}
+          {overlayTool === 'companion' && (
             <div className="flex flex-col gap-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px]" style={{ color: 'var(--fg-muted)' }}>
@@ -2274,7 +2381,7 @@ export function MiniPhoneModal({
               { id: 'contacts', label: '通讯', icon: <MessageCircle size={15} /> },
               { id: 'moments', label: '圈子', icon: <Heart size={15} /> },
               { id: 'shop', label: '购物', icon: <ShoppingBag size={15} /> },
-              { id: 'companion', label: '陪伴', icon: <Coffee size={15} /> },
+              { id: 'apps', label: '应用', icon: <Grid2x2 size={15} /> },
               { id: 'theme', label: '美化', icon: <Palette size={15} /> },
             ] as const
           ).map((item) => {

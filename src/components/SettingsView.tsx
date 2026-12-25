@@ -229,11 +229,11 @@ export function SettingsView({
               key={card.id}
               type="button"
               onClick={() => onChangeTab(card.id)}
-              className="group nocturne-panel nocturne-card rounded-xl p-5 sm:p-6 text-left flex flex-col justify-between gap-5 transition-transform duration-200 hover:-translate-y-0.5 cursor-pointer"
+              className="group nocturne-panel nocturne-card nocturne-feature-card relative overflow-hidden rounded-xl p-5 sm:p-6 text-left flex flex-col justify-between gap-5 transition-transform duration-200 hover:-translate-y-0.5 cursor-pointer"
             >
-              <div className="flex items-start justify-between gap-3">
+              <div className="relative z-10 flex items-start justify-between gap-3">
                 <div
-                  className="w-10 h-10 rounded-lg flex items-center justify-center shrink-0"
+                  className="nocturne-feature-card-icon w-10 h-10 rounded-lg flex items-center justify-center shrink-0"
                   style={{
                     backgroundColor: 'var(--brass-glow)',
                     color: 'var(--brass)',
@@ -247,7 +247,7 @@ export function SettingsView({
                 </span>
               </div>
 
-              <div>
+              <div className="relative z-10">
                 <div className="flex items-center justify-between gap-2 mb-1">
                   <h2 className="font-display text-base font-semibold" style={{ color: 'var(--fg-primary)' }}>
                     {card.title}
@@ -525,7 +525,10 @@ export function SettingsView({
               );
             })()}
 
-            <div className="flex flex-wrap gap-3">
+            <div
+              className="nocturne-tab-group inline-flex flex-wrap items-center gap-1.5 p-1 rounded-lg border"
+              style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-brass)' }}
+            >
               <button
                 type="button"
                 onClick={() => {
@@ -535,7 +538,7 @@ export function SettingsView({
                   );
                   setDbNotice('已导出完整 JSON 备份文件。');
                 }}
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-medium rounded-lg cursor-pointer"
+                className="nocturne-tab-btn nocturne-tab-btn-active inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-medium rounded-md cursor-pointer"
                 style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
               >
                 <Download size={14} />
@@ -552,7 +555,7 @@ export function SettingsView({
               <button
                 type="button"
                 onClick={() => importRef.current?.click()}
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs rounded-lg border cursor-pointer"
+                className="nocturne-tab-btn inline-flex items-center gap-1.5 px-4 py-2.5 text-xs rounded-md border cursor-pointer"
                 style={{
                   borderColor: 'var(--border-brass)',
                   color: 'var(--fg-primary)',
@@ -575,7 +578,7 @@ export function SettingsView({
                       setConfirmReset(false);
                       setDbNotice('已恢复为初始测试状态。');
                     }}
-                    className="px-3.5 py-2.5 text-xs rounded-lg cursor-pointer"
+                    className="nocturne-tab-btn px-3.5 py-2.5 text-xs rounded-md cursor-pointer"
                     style={{ backgroundColor: 'var(--danger)', color: '#fff' }}
                   >
                     确认重置全部数据
@@ -583,7 +586,7 @@ export function SettingsView({
                   <button
                     type="button"
                     onClick={() => setConfirmReset(false)}
-                    className="px-3 py-2.5 text-xs rounded-lg border cursor-pointer"
+                    className="nocturne-tab-btn px-3 py-2.5 text-xs rounded-md border cursor-pointer"
                     style={{ borderColor: 'var(--border-brass)', color: 'var(--fg-secondary)' }}
                   >
                     取消
@@ -593,7 +596,7 @@ export function SettingsView({
                 <button
                   type="button"
                   onClick={() => setConfirmReset(true)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs rounded-lg border cursor-pointer"
+                  className="nocturne-tab-btn inline-flex items-center gap-1.5 px-4 py-2.5 text-xs rounded-md border cursor-pointer"
                   style={{ borderColor: 'var(--border-brass)', color: 'var(--danger)' }}
                 >
                   <RotateCcw size={14} />

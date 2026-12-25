@@ -5,6 +5,7 @@ import type {
   WorldbookBook,
   WorldbookEntry,
 } from '../types/nocturne';
+import { detectPhoneFeatures } from './phoneDetector';
 import { generateId } from './storage';
 
 export interface TavernImportResult {
@@ -16,6 +17,24 @@ export interface TavernImportResult {
 }
 
 const PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
+const latin1Decoder = new TextDecoder('latin1');
+const utf8Decoder = new TextDecoder('utf-8');
+
+function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new Error(message)), ms);
+    promise.then(
+      (value) => {
+        window.clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        window.clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
 
 function readUint32BE(bytes: Uint8Array, offset: number): number {
   return (
@@ -27,33 +46,52 @@ function readUint32BE(bytes: Uint8Array, offset: number): number {
   );
 }
 
-function decodeAscii(bytes: Uint8Array, start: number, end: number): string {
-  let out = '';
-  for (let i = start; i < end; i++) {
-    out += String.fromCharCode(bytes[i]);
-  }
-  return out;
+function decodeLatin1(bytes: Uint8Array, start: number, end: number): string {
+  return latin1Decoder.decode(bytes.subarray(start, end));
 }
 
-/** 将 Base64 字符串安全解码为 UTF-8 文本（避免中文/日文/Emoji 乱码） */
+/** 尝试解压 PNG zTXt / 压缩 iTXt 的 zlib/deflate 数据块 */
+async function inflatePngBytes(compressed: Uint8Array): Promise<Uint8Array | null> {
+  if (typeof DecompressionStream === 'undefined') return null;
+  const copy = new Uint8Array(compressed.byteLength);
+  copy.set(compressed);
+  for (const format of ['deflate', 'deflate-raw'] as const) {
+    try {
+      const ds = new DecompressionStream(format);
+      const stream = new Blob([copy]).stream().pipeThrough(ds);
+      const buf = await withTimeout(
+        new Response(stream).arrayBuffer(),
+        5000,
+        'PNG 压缩数据解压超时。'
+      );
+      return new Uint8Array(buf);
+    } catch {
+      // 尝试下一个 deflate 格式
+    }
+  }
+  return null;
+}
+
+/** 将 Base64 字符串安全解码为 UTF-8 文本（避免中文/日文/Emoji 乱码及超长卡顿） */
 function base64ToUtf8(base64: string): string {
   const cleaned = base64.replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/');
-  const padded = cleaned.length % 4 === 0 ? cleaned : cleaned + '='.repeat(4 - (cleaned.length % 4));
+  const padded =
+    cleaned.length % 4 === 0 ? cleaned : cleaned + '='.repeat(4 - (cleaned.length % 4));
   const binary = atob(padded);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) {
     bytes[i] = binary.charCodeAt(i);
   }
-  return new TextDecoder('utf-8').decode(bytes);
+  return utf8Decoder.decode(bytes);
 }
 
 /**
- * 从酒馆 PNG 角色卡中提取 `ccv3` 或 `chara` 文本块（支持 tEXt 与未压缩 iTXt）
+ * 从酒馆 PNG 角色卡中提取 `ccv3` 或 `chara` 文本块（支持 tEXt、iTXt（含压缩）与 zTXt）
  */
-function extractTavernJsonFromPng(buffer: ArrayBuffer): {
+async function extractTavernJsonFromPng(buffer: ArrayBuffer): Promise<{
   rawJson: string;
   keyword: 'ccv3' | 'chara';
-} {
+}> {
   const bytes = new Uint8Array(buffer);
   if (bytes.length < 16) {
     throw new Error('PNG 文件体积过小或已损坏。');
@@ -66,39 +104,66 @@ function extractTavernJsonFromPng(buffer: ArrayBuffer): {
 
   let foundChara = '';
   let foundCcv3 = '';
+  let foundCharaRaw = false;
+  let foundCcv3Raw = false;
   let offset = 8;
 
   while (offset + 12 <= bytes.length) {
     const length = readUint32BE(bytes, offset);
-    const type = decodeAscii(bytes, offset + 4, offset + 8);
+    const type = decodeLatin1(bytes, offset + 4, offset + 8);
     const dataStart = offset + 8;
     const dataEnd = dataStart + length;
-    if (dataEnd > bytes.length) break;
+    if (length > bytes.length || dataEnd > bytes.length) break;
 
     if (type === 'tEXt') {
       let sep = dataStart;
       while (sep < dataEnd && bytes[sep] !== 0) sep++;
-      const keyword = decodeAscii(bytes, dataStart, sep).toLowerCase();
+      const keyword = decodeLatin1(bytes, dataStart, sep).toLowerCase();
       if (keyword === 'chara' || keyword === 'ccv3') {
-        const value = decodeAscii(bytes, sep + 1, dataEnd);
+        const value = decodeLatin1(bytes, sep + 1, dataEnd);
         if (keyword === 'ccv3') foundCcv3 = value;
         else foundChara = value;
+      }
+    } else if (type === 'zTXt') {
+      let sep = dataStart;
+      while (sep < dataEnd && bytes[sep] !== 0) sep++;
+      const keyword = decodeLatin1(bytes, dataStart, sep).toLowerCase();
+      if ((keyword === 'chara' || keyword === 'ccv3') && sep + 2 <= dataEnd) {
+        const inflated = await inflatePngBytes(bytes.subarray(sep + 2, dataEnd));
+        if (inflated) {
+          const value = latin1Decoder.decode(inflated);
+          if (keyword === 'ccv3') foundCcv3 = value;
+          else foundChara = value;
+        }
       }
     } else if (type === 'iTXt') {
       let sep = dataStart;
       while (sep < dataEnd && bytes[sep] !== 0) sep++;
-      const keyword = decodeAscii(bytes, dataStart, sep).toLowerCase();
+      const keyword = decodeLatin1(bytes, dataStart, sep).toLowerCase();
       if ((keyword === 'chara' || keyword === 'ccv3') && sep + 3 < dataEnd) {
         const compressionFlag = bytes[sep + 1];
-        if (compressionFlag === 0) {
-          let cursor = sep + 3; // 跳过 compressionMethod
-          while (cursor < dataEnd && bytes[cursor] !== 0) cursor++; // language tag
-          cursor++;
-          while (cursor < dataEnd && bytes[cursor] !== 0) cursor++; // translated keyword
-          cursor++;
-          const value = new TextDecoder('utf-8').decode(bytes.subarray(cursor, dataEnd));
-          if (keyword === 'ccv3') foundCcv3 = value;
-          else foundChara = value;
+        let cursor = sep + 3; // 跳过 compressionMethod
+        while (cursor < dataEnd && bytes[cursor] !== 0) cursor++; // language tag
+        cursor++;
+        while (cursor < dataEnd && bytes[cursor] !== 0) cursor++; // translated keyword
+        cursor++;
+        if (cursor <= dataEnd) {
+          let payloadBytes: Uint8Array | null = bytes.subarray(cursor, dataEnd);
+          if (compressionFlag === 1) {
+            payloadBytes = await inflatePngBytes(payloadBytes);
+          }
+          if (payloadBytes) {
+            const value = utf8Decoder.decode(payloadBytes);
+            const trimmed = value.trim();
+            const isDirectJson = trimmed.startsWith('{');
+            if (keyword === 'ccv3') {
+              foundCcv3 = value;
+              foundCcv3Raw = isDirectJson;
+            } else {
+              foundChara = value;
+              foundCharaRaw = isDirectJson;
+            }
+          }
         }
       }
     } else if (type === 'IEND') {
@@ -109,35 +174,59 @@ function extractTavernJsonFromPng(buffer: ArrayBuffer): {
   }
 
   if (foundCcv3) {
-    return { rawJson: base64ToUtf8(foundCcv3), keyword: 'ccv3' };
+    return {
+      rawJson: foundCcv3Raw ? foundCcv3 : base64ToUtf8(foundCcv3),
+      keyword: 'ccv3',
+    };
   }
   if (foundChara) {
-    return { rawJson: base64ToUtf8(foundChara), keyword: 'chara' };
+    return {
+      rawJson: foundCharaRaw ? foundChara : base64ToUtf8(foundChara),
+      keyword: 'chara',
+    };
   }
   throw new Error('未在该 PNG 中检测到酒馆角色卡数据（chara / ccv3）。');
 }
 
-/** 压缩 PNG 封面以适配浏览器本地 localStorage 容量 */
+/** 压缩 PNG 封面以适配本地存储，并带超时保护避免大图卡死 */
 async function fileToCompactDataUrl(file: File): Promise<string> {
   return new Promise((resolve) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const original = typeof reader.result === 'string' ? reader.result : '';
-      if (!original) {
-        resolve('');
-        return;
+    let settled = false;
+    let objectUrl = '';
+
+    const finish = (val: string) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      if (objectUrl) {
+        try {
+          URL.revokeObjectURL(objectUrl);
+        } catch {
+          // 忽略释放异常
+        }
       }
-      const img = new Image();
-      img.onload = () => {
+      resolve(val);
+    };
+
+    const timer = window.setTimeout(() => {
+      finish('');
+    }, 4500);
+
+    try {
+      objectUrl = URL.createObjectURL(file);
+    } catch {
+      finish('');
+      return;
+    }
+
+    const img = new Image();
+    img.onload = () => {
+      try {
         const maxSide = 640;
         let w = img.naturalWidth || img.width;
         let h = img.naturalHeight || img.height;
         if (!w || !h) {
-          resolve(original);
-          return;
-        }
-        if (w <= maxSide && h <= maxSide && file.size < 220 * 1024) {
-          resolve(original);
+          finish('');
           return;
         }
         const scale = Math.min(1, maxSide / Math.max(w, h));
@@ -148,21 +237,17 @@ async function fileToCompactDataUrl(file: File): Promise<string> {
         canvas.height = h;
         const ctx = canvas.getContext('2d');
         if (!ctx) {
-          resolve(original);
+          finish('');
           return;
         }
         ctx.drawImage(img, 0, 0, w, h);
-        try {
-          resolve(canvas.toDataURL('image/jpeg', 0.86));
-        } catch {
-          resolve(original);
-        }
-      };
-      img.onerror = () => resolve(original);
-      img.src = original;
+        finish(canvas.toDataURL('image/jpeg', 0.84));
+      } catch {
+        finish('');
+      }
     };
-    reader.onerror = () => resolve('');
-    reader.readAsDataURL(file);
+    img.onerror = () => finish('');
+    img.src = objectUrl;
   });
 }
 
@@ -379,6 +464,7 @@ function parseCardObject(
       createdAt: now,
       updatedAt: now,
     };
+    card.phoneDetection = detectPhoneFeatures(card, []);
     return {
       card,
       alternateGreetings: [],
@@ -411,7 +497,9 @@ function parseCardObject(
   const subtitleParts: string[] = [];
   if (creator) subtitleParts.push(`作者：${creator}`);
   if (version) subtitleParts.push(`v${version}`);
-  if (subtitleParts.length === 0) subtitleParts.push(spec === 'chara_card_v3' ? '酒馆 V3 角色卡' : '酒馆角色卡');
+  if (subtitleParts.length === 0) {
+    subtitleParts.push(spec === 'chara_card_v3' ? '酒馆 V3 角色卡' : '酒馆角色卡');
+  }
 
   const rawDesc = asText(data.description);
   const cardSummary = creatorNotes
@@ -479,6 +567,8 @@ function parseCardObject(
     updatedAt: now,
   };
 
+  card.phoneDetection = detectPhoneFeatures(card, entries);
+
   return {
     card,
     alternateGreetings: allGreetings.length > 1 ? allGreetings : [],
@@ -489,24 +579,43 @@ function parseCardObject(
 }
 
 /**
- * 统一导入入口：支持酒馆 PNG（V2/V3）、酒馆 JSON（V1/V2/V3）及夜游原生角色卡 JSON
+ * 直接从粘贴的 JSON 文本导入角色卡（在浏览器/内嵌窗口限制选文件时可直接应急使用）
+ */
+export function importCharacterCardJsonText(rawText: string): TavernImportResult {
+  const cleaned = rawText.replace(/^\uFEFF/, '').trim();
+  if (!cleaned) {
+    throw new Error('请先粘贴角色卡 JSON 内容。');
+  }
+  const parsed = JSON.parse(cleaned) as Record<string, unknown>;
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('JSON 根节点必须为对象。');
+  }
+  return parseCardObject(parsed, '', 'json');
+}
+
+/**
+ * 统一导入入口：支持酒馆 PNG（V2/V3，含 tEXt/iTXt/zTXt 压缩块）、酒馆 JSON（V1/V2/V3）及夜游原生角色卡 JSON
  */
 export async function importCharacterCardFile(file: File): Promise<TavernImportResult> {
   const lowerName = file.name.toLowerCase();
   const isPng = file.type === 'image/png' || lowerName.endsWith('.png');
 
   if (isPng) {
-    const buffer = await file.arrayBuffer();
-    const { rawJson } = extractTavernJsonFromPng(buffer);
-    const parsed = JSON.parse(rawJson) as Record<string, unknown>;
+    const buffer = await withTimeout(
+      file.arrayBuffer(),
+      15000,
+      '读取 PNG 文件超时，请尝试将文件另存后重试或改用 JSON 导入。'
+    );
+    const { rawJson } = await extractTavernJsonFromPng(buffer);
+    const parsed = JSON.parse(rawJson.replace(/^\uFEFF/, '')) as Record<string, unknown>;
     const compactAvatar = await fileToCompactDataUrl(file);
     return parseCardObject(parsed, compactAvatar, 'png');
   }
 
-  const text = await file.text();
-  const parsed = JSON.parse(text) as Record<string, unknown>;
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new Error('JSON 根节点必须为对象。');
-  }
-  return parseCardObject(parsed, '', 'json');
+  const text = await withTimeout(
+    file.text(),
+    15000,
+    '读取 JSON 文件超时，请改用「粘贴导入」功能。'
+  );
+  return importCharacterCardJsonText(text);
 }

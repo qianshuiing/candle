@@ -4,6 +4,7 @@ import type {
   CharacterCard,
   ChatMessage,
   ModelConfig,
+  PhoneForumPost,
   PhoneGroup,
   PhoneMomentPost,
   WorldbookEntry,
@@ -388,3 +389,168 @@ export async function generateMomentReactions(params: {
     : [];
   return { likes, comments };
 }
+
+/**
+ * 在小手机「论坛 / 微博」中生成一条贴合世界书与剧情的新帖子
+ */
+export async function generateForumPost(params: {
+  apiEndpoints: ApiEndpointProfile[];
+  modelConfig: ModelConfig;
+  character: CharacterCard;
+  userName: string;
+  board: string;
+  recentMessages: ChatMessage[];
+  worldbookEntries: WorldbookEntry[];
+}): Promise<PhoneForumPost> {
+  const {
+    apiEndpoints,
+    modelConfig,
+    character,
+    userName,
+    board,
+    recentMessages,
+    worldbookEntries,
+  } = params;
+
+  const recentContext = recentMessages
+    .slice(-6)
+    .map((m) => `${m.role === 'user' ? userName : character.name}：${m.content.replace(/<[^>]+>/g, ' ').slice(0, 120)}`)
+    .join('\n');
+  const wbBrief = worldbookEntries
+    .slice(0, 6)
+    .map((e) => `【${e.title}】${e.content.slice(0, 140)}`)
+    .join('\n');
+  const castNames = [character.name, ...(character.castMembers || []).map((c) => c.name)].join('、');
+
+  const raw = await callAiNonStream({
+    apiEndpoints,
+    modelConfig,
+    systemInstruction:
+      '你正在模拟角色扮演世界里的手机论坛/微博热帖。请只输出严格合法的 JSON 对象，不要包含额外解释。',
+    userPrompt: `板块：${board}
+相关角色：${castNames}
+用户称呼：${userName}
+主角设定：${character.persona.slice(0, 500)}
+世界书片段：
+${wbBrief || '（无）'}
+近期剧情：
+${recentContext || '（日常时刻）'}
+
+请生成一条像真实论坛/微博的热帖（可由主角、配角或匿名路人发布），带 1-3 条风格各异的评论回复。严格返回 JSON：
+{
+  "authorName": "发帖人昵称或角色名",
+  "authorRole": "char 或 npc",
+  "title": "帖子标题（6-20字）",
+  "content": "帖子正文（30-110字）",
+  "likes": 28,
+  "comments": [
+    { "authorName": "评论昵称", "content": "回复内容" }
+  ]
+}`,
+  });
+
+  const parsed = extractJsonObject(raw);
+  const now = new Date().toISOString();
+  const title =
+    parsed && typeof parsed.title === 'string' && parsed.title.trim()
+      ? parsed.title.trim().slice(0, 32)
+      : '今晚的热门话题';
+  const content =
+    parsed && typeof parsed.content === 'string' && parsed.content.trim()
+      ? parsed.content.trim()
+      : raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim().slice(0, 120) || '大家今晚都在聊什么？';
+  const authorName =
+    parsed && typeof parsed.authorName === 'string' && parsed.authorName.trim()
+      ? parsed.authorName.trim().slice(0, 20)
+      : '匿名楼主';
+  const authorRole: 'char' | 'npc' =
+    authorName === character.name || (parsed && parsed.authorRole === 'char') ? 'char' : 'npc';
+  const likesRaw = Number(parsed?.likes ?? 18);
+  const likes = Number.isFinite(likesRaw) ? Math.max(1, Math.min(9999, Math.round(likesRaw))) : 18;
+  const comments =
+    parsed && Array.isArray(parsed.comments)
+      ? parsed.comments
+          .filter((c) => c && typeof c === 'object')
+          .map((c) => {
+            const obj = c as Record<string, unknown>;
+            const aName = String(obj.authorName || '热心路人').trim();
+            const text = String(obj.content || '').trim();
+            if (!text) return null;
+            return {
+              id: generateId('fcmt'),
+              authorName: aName.slice(0, 18),
+              content: text.slice(0, 140),
+              timestamp: now,
+            };
+          })
+          .filter((x): x is NonNullable<typeof x> => Boolean(x))
+          .slice(0, 4)
+      : [];
+
+  return {
+    id: generateId('fp'),
+    board,
+    title,
+    content,
+    authorName,
+    authorRole,
+    likes,
+    likedByUser: false,
+    comments,
+    timestamp: now,
+  };
+}
+
+/**
+ * 为某条论坛/微博帖子生成角色与路人的点赞与跟帖评论
+ */
+export async function generateForumReplies(params: {
+  apiEndpoints: ApiEndpointProfile[];
+  modelConfig: ModelConfig;
+  character: CharacterCard;
+  userName: string;
+  post: PhoneForumPost;
+}): Promise<{ addedLikes: number; comments: Array<{ authorName: string; content: string }> }> {
+  const { apiEndpoints, modelConfig, character, userName, post } = params;
+  const castNames = [character.name, ...(character.castMembers || []).map((c) => c.name)].join('、');
+
+  const raw = await callAiNonStream({
+    apiEndpoints,
+    modelConfig,
+    systemInstruction:
+      '你正在模拟论坛/微博跟帖互动。请只输出严格合法的 JSON 对象，不要包含额外说明。',
+    userPrompt: `板块：${post.board}
+标题：${post.title}
+作者：${post.authorName}
+正文：${post.content}
+世界观角色：${castNames}
+用户：${userName}
+
+请生成新增点赞数与 1-3 条贴合氛围的跟帖评论（可有路人也可有相关角色）。严格返回 JSON：
+{
+  "addedLikes": 12,
+  "comments": [{ "authorName": "昵称或角色名", "content": "评论内容" }]
+}`,
+  });
+
+  const parsed = extractJsonObject(raw);
+  if (!parsed) {
+    throw new Error('未能解析跟帖结果，请稍后重试。');
+  }
+  const addedLikes = Math.max(0, Math.min(200, Math.round(Number(parsed.addedLikes ?? 5) || 5)));
+  const comments = Array.isArray(parsed.comments)
+    ? parsed.comments
+        .filter((c) => c && typeof c === 'object')
+        .map((c) => {
+          const obj = c as Record<string, unknown>;
+          return {
+            authorName: String(obj.authorName || '匿名网友').trim().slice(0, 18),
+            content: String(obj.content || '').trim().slice(0, 140),
+          };
+        })
+        .filter((c) => c.content)
+        .slice(0, 3)
+    : [];
+  return { addedLikes, comments };
+}
+

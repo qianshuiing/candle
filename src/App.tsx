@@ -19,6 +19,16 @@ import { SplashSignature } from './components/SplashSignature';
 import { UserProfileView } from './components/UserProfileView';
 import { WorldbookView } from './components/WorldbookView';
 import { LEI_CHARACTER_ID } from './data/defaults';
+import {
+  buildChristmasGlobalCss,
+  CHRISTMAS_CSS_MARKER,
+  CHRISTMAS_SCHEME_ID,
+} from './utils/christmasTheme';
+import {
+  buildHalloweenGlobalCss,
+  HALLOWEEN_CSS_MARKER,
+  HALLOWEEN_SCHEME_ID,
+} from './utils/halloweenTheme';
 import type {
   AppRoute,
   CharacterCard,
@@ -416,6 +426,8 @@ export default function App() {
       id: generateId('gcss'),
       name: cleanName,
       css,
+      source: 'lei',
+      summary: '由美化小助手「泪」定制生成并保存至美化包',
       updatedAt: new Date().toISOString(),
     };
     setDb((prev) => {
@@ -435,12 +447,24 @@ export default function App() {
   };
 
   // 计算当前启用的全局自定义美化代码（仅作用于 #nocturne_app_shell，绝不影响开屏动画）
-  const activeGlobalCssRaw =
-    db.styleConfig.activeGlobalCssSchemeId && Array.isArray(db.styleConfig.globalCssSchemes)
-      ? db.styleConfig.globalCssSchemes.find(
-          (s) => s.id === db.styleConfig.activeGlobalCssSchemeId
-        )?.css || ''
-      : '';
+  const isChristmasActive = db.styleConfig.activeGlobalCssSchemeId === CHRISTMAS_SCHEME_ID;
+  const isHalloweenActive = db.styleConfig.activeGlobalCssSchemeId === HALLOWEEN_SCHEME_ID;
+  const activeGlobalCssRaw = (() => {
+    if (!db.styleConfig.activeGlobalCssSchemeId || !Array.isArray(db.styleConfig.globalCssSchemes)) {
+      return '';
+    }
+    const found = db.styleConfig.globalCssSchemes.find(
+      (s) => s.id === db.styleConfig.activeGlobalCssSchemeId
+    );
+    const raw = found?.css || '';
+    if (isChristmasActive && !raw.includes(CHRISTMAS_CSS_MARKER)) {
+      return buildChristmasGlobalCss();
+    }
+    if (isHalloweenActive && !raw.includes(HALLOWEEN_CSS_MARKER)) {
+      return buildHalloweenGlobalCss();
+    }
+    return raw;
+  })();
   const scopedGlobalCss = scopeCustomCssToApp(activeGlobalCssRaw);
   const scopedLivePreviewCss = useMemo(
     () => (livePreviewTheme ? scopeCustomCssToApp(livePreviewTheme.css) : ''),
@@ -472,7 +496,7 @@ export default function App() {
         }}
       >
         <Check size={11} />
-        <span>应用并保存</span>
+        <span>应用并存入美化包</span>
       </button>
       <button
         type="button"
@@ -729,6 +753,7 @@ export default function App() {
           </div>
 
           <span
+            id="nocturne_route_badge"
             className="text-xs font-mono-code tracking-wider whitespace-nowrap shrink-0"
             style={{ color: 'var(--fg-muted)' }}
           >
@@ -1042,14 +1067,12 @@ export default function App() {
                           src={rec.avatarUrl}
                           alt={rec.characterName}
                           referrerPolicy="no-referrer"
-                          className="w-7 h-7 rounded-lg object-cover object-top border shrink-0"
-                          style={{ borderColor: 'var(--border-brass)' }}
+                          className="nocturne-avatar-3d w-7 h-7 rounded-lg object-cover object-top shrink-0"
                         />
                       ) : (
                         <span
-                          className="w-7 h-7 rounded-lg border flex items-center justify-center text-[11px] font-display shrink-0"
+                          className="nocturne-avatar-3d w-7 h-7 rounded-lg flex items-center justify-center text-[11px] font-display shrink-0"
                           style={{
-                            borderColor: 'var(--border-brass)',
                             backgroundColor: 'var(--bg-elevated)',
                             color: 'var(--brass)',
                           }}
@@ -1107,12 +1130,12 @@ export default function App() {
                   src={db.profile.avatarUrl}
                   alt={userName}
                   referrerPolicy="no-referrer"
-                  className="w-9 h-9 rounded-full object-cover border shrink-0"
+                  className="nocturne-avatar-3d w-9 h-9 rounded-full object-cover shrink-0"
                   style={{ borderColor: 'var(--accent)' }}
                 />
               ) : (
                 <span
-                  className="w-9 h-9 rounded-full border flex items-center justify-center text-sm font-display font-semibold shrink-0"
+                  className="nocturne-avatar-3d w-9 h-9 rounded-full flex items-center justify-center text-sm font-display font-semibold shrink-0"
                   style={{
                     borderColor: 'var(--accent)',
                     backgroundColor: 'var(--bg-elevated)',
