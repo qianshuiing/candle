@@ -9,7 +9,7 @@ import type { GlobalCssScheme, GlobalStyleConfig } from '../types/nocturne';
 
 export const HALLOWEEN_SCHEME_ID = 'gcss-halloween-witch-cute';
 export const HALLOWEEN_SCHEME_NAME = '星夜巫踪 · 幻梦万圣';
-export const HALLOWEEN_CSS_MARKER = 'halloween-v2-full-witch-cat-tabs-everywhere';
+export const HALLOWEEN_CSS_MARKER = 'halloween-v3-full-witch-mobile';
 
 export const HALLOWEEN_ASSETS = {
   chatBg: halloweenChatBg,
@@ -56,8 +56,8 @@ export function buildHalloweenGlobalCss(): string {
     linear-gradient(90deg, rgba(28, 18, 56, 0.56) 0%, rgba(36, 24, 70, 0.24) 44%, rgba(28, 18, 56, 0.08) 100%),
     url("${halloweenWitchNavFull}"),
     url("${halloweenStarrySkyStrip}") !important;
-  background-size: cover, auto 98%, cover !important;
-  background-position: center, right 6px center, center !important;
+  background-size: cover, auto 86%, cover !important;
+  background-position: center, right 64px center, center !important;
   background-repeat: no-repeat, no-repeat, no-repeat !important;
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
@@ -149,8 +149,8 @@ export function buildHalloweenGlobalCss(): string {
   background-image:
     linear-gradient(180deg, rgba(250, 246, 255, 0.74) 0%, rgba(243, 236, 255, 0.58) 50%, rgba(255, 245, 234, 0.72) 100%),
     url("${halloweenChatBg}") !important;
-  background-size: cover, 200% auto !important;
-  background-position: center, center bottom !important;
+  background-size: cover, cover !important;
+  background-position: center, center !important;
   background-repeat: no-repeat !important;
   border-right: 2px solid rgba(226, 184, 118, 0.76) !important;
   box-shadow: 16px 0 44px -16px rgba(54, 34, 98, 0.36), inset -1.5px 0 0 rgba(255, 255, 255, 0.8) !important;
@@ -610,10 +610,10 @@ input[type="checkbox"]:checked::before {
 #nocturne_input_box::before {
   content: "";
   position: absolute;
-  top: -18px;
-  left: -10px;
-  width: 60px;
-  height: 62px;
+  top: -14px;
+  left: -6px;
+  width: 44px;
+  height: 46px;
   background-image: url("${halloweenWebButterfly}");
   background-size: contain;
   background-repeat: no-repeat;
@@ -628,10 +628,10 @@ input[type="checkbox"]:checked::before {
 #nocturne_input_box::after {
   content: "";
   position: absolute;
-  top: -16px;
-  right: -10px;
-  width: 56px;
-  height: 68px;
+  top: -13px;
+  right: -6px;
+  width: 42px;
+  height: 50px;
   background-image: url("${halloweenWebSpider}");
   background-size: contain;
   background-repeat: no-repeat;
@@ -640,6 +640,54 @@ input[type="checkbox"]:checked::before {
   z-index: 4;
   filter: drop-shadow(0 6px 10px rgba(64, 38, 108, 0.28));
   transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (max-width: 639px) {
+  .nocturne-tab-group {
+    max-width: 100%;
+    padding: 12px 7px 7px !important;
+    column-gap: 6px !important;
+    row-gap: 14px !important;
+    border-radius: 18px !important;
+  }
+  .nocturne-tab-btn {
+    padding: 6px 8px !important;
+    font-size: 11px !important;
+    line-height: 1.25 !important;
+    white-space: normal !important;
+    text-align: center !important;
+    justify-content: center !important;
+    border-radius: 13px !important;
+  }
+  .nocturne-tab-btn::before {
+    top: -6.5px;
+    left: 9px;
+    width: 10px;
+    height: 9px;
+  }
+  .nocturne-tab-btn::after {
+    top: -6.5px;
+    right: 9px;
+    width: 10px;
+    height: 9px;
+  }
+  .nocturne-feature-card::after {
+    width: 52px !important;
+    height: 50px !important;
+    right: 8px !important;
+    top: 50% !important;
+    opacity: 0.28 !important;
+  }
+  #nocturne_input_container {
+    padding-left: 10px !important;
+    padding-right: 10px !important;
+    padding-top: 16px !important;
+  }
+  #nocturne_input_box {
+    padding-left: 8px !important;
+    padding-right: 8px !important;
+    border-radius: 22px !important;
+  }
 }
 
 @media (min-width: 640px) {

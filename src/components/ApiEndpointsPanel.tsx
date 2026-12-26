@@ -3,6 +3,8 @@ import {
   ArrowRight,
   Brain,
   CheckCircle2,
+  Eye,
+  EyeOff,
   FileSignature,
   Image as ImageIcon,
   MessageSquare,
@@ -78,6 +80,7 @@ export function ApiEndpointsPanel({
   const [testingId, setTestingId] = useState<string | null>(null);
   const [newModelInput, setNewModelInput] = useState('');
   const [saveNotice, setSaveNotice] = useState('');
+  const [showToken, setShowToken] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -200,6 +203,7 @@ export function ApiEndpointsPanel({
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
         models?: string[];
+        resolvedBaseUrl?: string;
         message?: string;
         error?: string;
       };
@@ -217,7 +221,10 @@ export function ApiEndpointsPanel({
       const mergedModels = Array.from(
         new Set([...(Array.isArray(data.models) ? data.models : []), ...ep.models])
       );
+      const cleanToken = ep.authToken.trim().replace(/^Bearer\s+/i, '').trim();
       updateEndpoint(ep.id, {
+        ...(data.resolvedBaseUrl ? { baseUrl: data.resolvedBaseUrl } : {}),
+        ...(cleanToken !== ep.authToken ? { authToken: cleanToken } : {}),
         models: mergedModels,
         lastTestedAt: new Date().toISOString(),
         lastTestOk: true,
@@ -768,13 +775,16 @@ export function ApiEndpointsPanel({
               </div>
               <div>
                 <label className="block text-xs mb-1" style={{ color: 'var(--fg-secondary)' }}>
-                  OpenAI 兼容接口地址（例如 https://example.com/v1）
+                  OpenAI 兼容接口地址（中转站可粘贴根域名或带 /v1 的地址，测试时自动适配）
                 </label>
                 <input
                   type="text"
                   value={activeEndpoint.baseUrl}
                   onChange={(e) => updateEndpoint(activeEndpoint.id, { baseUrl: e.target.value })}
-                  placeholder="https://..."
+                  placeholder="https://api.example.com/v1"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   className="w-full px-3 py-2 text-sm font-mono-code rounded-lg border outline-none"
                   style={{
                     backgroundColor: 'var(--bg-input)',
@@ -782,24 +792,42 @@ export function ApiEndpointsPanel({
                     color: 'var(--fg-primary)',
                   }}
                 />
+                <p className="text-[11px] mt-1 leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
+                  支持直接粘贴 OneAPI / NewAPI 等中转站地址（自动去除多余斜杠、/chat/completions 后缀或重复的 Bearer 前缀）。
+                </p>
               </div>
               <div>
                 <label className="block text-xs mb-1" style={{ color: 'var(--fg-secondary)' }}>
-                  访问令牌（可选，仅通过本地保存并随代理请求转发）
+                  访问令牌（API Key，无需手动加 Bearer，仅本地保存并经服务端代理转发）
                 </label>
-                <input
-                  type="password"
-                  value={activeEndpoint.authToken}
-                  onChange={(e) => updateEndpoint(activeEndpoint.id, { authToken: e.target.value })}
-                  placeholder="若目标地址无需认证可留空"
-                  autoComplete="off"
-                  className="w-full px-3 py-2 text-sm font-mono-code rounded-lg border outline-none"
-                  style={{
-                    backgroundColor: 'var(--bg-input)',
-                    borderColor: 'var(--border-brass)',
-                    color: 'var(--fg-primary)',
-                  }}
-                />
+                <div className="relative flex items-center">
+                  <input
+                    type={showToken ? 'text' : 'password'}
+                    value={activeEndpoint.authToken}
+                    onChange={(e) => updateEndpoint(activeEndpoint.id, { authToken: e.target.value })}
+                    placeholder="sk-...（若目标地址无需认证可留空）"
+                    autoComplete="off"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    className="w-full pl-3 pr-10 py-2 text-sm font-mono-code rounded-lg border outline-none"
+                    style={{
+                      backgroundColor: 'var(--bg-input)',
+                      borderColor: 'var(--border-brass)',
+                      color: 'var(--fg-primary)',
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowToken((v) => !v)}
+                    aria-label={showToken ? '隐藏密钥' : '显示密钥'}
+                    title={showToken ? '隐藏密钥' : '显示密钥'}
+                    className="absolute right-2.5 p-1 cursor-pointer hover:opacity-80"
+                    style={{ color: 'var(--fg-muted)' }}
+                  >
+                    {showToken ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
+                </div>
               </div>
             </div>
           )}

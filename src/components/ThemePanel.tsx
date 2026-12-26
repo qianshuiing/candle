@@ -29,6 +29,13 @@ import {
   HALLOWEEN_SCHEME_ID,
   HALLOWEEN_SCHEME_NAME,
 } from '../utils/halloweenTheme';
+import {
+  buildOceanGlobalCss,
+  buildOceanThemePatch,
+  OCEAN_ASSETS,
+  OCEAN_SCHEME_ID,
+  OCEAN_SCHEME_NAME,
+} from '../utils/oceanTheme';
 import { generateId } from '../utils/storage';
 import { WaxEmblemSeal } from './WaxEmblemSeal';
 
@@ -404,7 +411,7 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
     <div className="flex flex-col gap-5">
       {/* 顶部：分类页签（全局风格切换统一归入「页面美化」） */}
       <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-        <div className="relative inline-flex flex-col items-start">
+        <div className="relative inline-flex flex-col items-start max-w-full w-full sm:w-auto">
           {activeSchemeId === CHRISTMAS_SCHEME_ID && (
             <img
               src={CHRISTMAS_ASSETS.gingerbreadGarland}
@@ -423,8 +430,17 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
               className="pointer-events-none select-none h-9 w-auto object-contain ml-3 -mb-2 relative z-10 drop-shadow-[0_4px_8px_rgba(52,30,96,0.3)]"
             />
           )}
+          {activeSchemeId === OCEAN_SCHEME_ID && (
+            <img
+              src={OCEAN_ASSETS.bubble}
+              alt=""
+              aria-hidden="true"
+              referrerPolicy="no-referrer"
+              className="pointer-events-none select-none h-6 w-6 sm:h-7 sm:w-7 object-contain absolute right-1 -top-2.5 sm:-right-2 sm:-top-3 z-10 drop-shadow-[0_3px_6px_rgba(29,144,176,0.28)]"
+            />
+          )}
           <div
-            className="nocturne-tab-group inline-flex flex-wrap items-center gap-1 p-1 rounded-lg border"
+            className="nocturne-tab-group inline-flex flex-wrap items-center gap-1 p-1 rounded-lg border max-w-full w-full sm:w-auto"
             style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-brass)' }}
           >
             {(
@@ -442,8 +458,11 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
               const packCount =
                 item.id === 'packs'
                   ? globalSchemes.filter(
-                      (s) => s.id !== CHRISTMAS_SCHEME_ID && s.id !== HALLOWEEN_SCHEME_ID
-                    ).length + 2
+                      (s) =>
+                        s.id !== CHRISTMAS_SCHEME_ID &&
+                        s.id !== HALLOWEEN_SCHEME_ID &&
+                        s.id !== OCEAN_SCHEME_ID
+                    ).length + 3
                   : 0;
               const isActiveTab = subTab === item.id;
               return (
@@ -534,8 +553,8 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
                 borderColor:
                   activeSchemeId === CHRISTMAS_SCHEME_ID
                     ? 'var(--accent)'
-                    : 'rgba(220, 152, 168, 0.52)',
-                backgroundImage: `linear-gradient(95deg, rgba(255, 250, 252, 0.9) 0%, rgba(255, 245, 248, 0.62) 52%, rgba(235, 244, 255, 0.28) 100%), url("${CHRISTMAS_ASSETS.appleCardBg}")`,
+                    : 'rgba(176, 148, 222, 0.56)',
+                backgroundImage: `linear-gradient(95deg, rgba(250, 246, 255, 0.92) 0%, rgba(242, 234, 255, 0.7) 52%, rgba(232, 238, 255, 0.36) 100%), url("${CHRISTMAS_ASSETS.appleCardBg}")`,
                 backgroundSize: 'cover',
                 backgroundPosition: 'right center',
               }}
@@ -545,25 +564,26 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
                   <div className="shrink-0 flex items-center justify-center">
                     <img
                       src={CHRISTMAS_ASSETS.bittenApple}
-                      alt="啃了中间的圣诞星雪平安果"
+                      alt="啃了中间的淡紫圣诞平安果"
                       referrerPolicy="no-referrer"
-                      className="w-16 h-16 sm:w-[76px] sm:h-[76px] object-contain drop-shadow-[0_8px_14px_rgba(164,62,88,0.28)] select-none transition-transform duration-300 hover:scale-105 hover:-rotate-3"
+                      className="w-16 h-16 sm:w-[76px] sm:h-[76px] object-contain drop-shadow-[0_8px_14px_rgba(124,90,182,0.28)] select-none transition-transform duration-300 hover:scale-105 hover:-rotate-3"
+                      style={{ filter: 'hue-rotate(-32deg) saturate(0.84)' }}
                     />
                   </div>
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <h3
                         className="font-display text-sm sm:text-base font-semibold"
-                        style={{ color: '#461e30' }}
+                        style={{ color: '#33204a' }}
                       >
-                        圣诞星雪 · 可爱唯美限定主题
+                        圣诞星雪 · 淡紫唯美限定主题
                       </h3>
                       <span
                         className="px-2 py-0.5 rounded-full text-[10px] font-medium border"
                         style={{
-                          backgroundColor: 'rgba(200, 75, 104, 0.14)',
-                          borderColor: 'rgba(200, 75, 104, 0.35)',
-                          color: '#a82f4e',
+                          backgroundColor: 'rgba(139, 104, 196, 0.14)',
+                          borderColor: 'rgba(139, 104, 196, 0.38)',
+                          color: '#6b48a4',
                         }}
                       >
                         精选
@@ -571,7 +591,7 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
                       {activeSchemeId === CHRISTMAS_SCHEME_ID && (
                         <span
                           className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium"
-                          style={{ backgroundColor: '#c84b68', color: '#fff8fa' }}
+                          style={{ backgroundColor: '#7d59b8', color: '#fdfbff' }}
                         >
                           <img
                             src={CHRISTMAS_ASSETS.gingerbreadPair}
@@ -583,8 +603,8 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
                         </span>
                       )}
                     </div>
-                    <p className="text-xs mt-1 leading-relaxed" style={{ color: '#6b3f54' }}>
-                      拐杖糖上导航栏、明亮清晰水彩侧边栏、立体榭寄生铃铛输入框，搭配透明啃中苹果卡片与手拉手姜饼人页签。
+                    <p className="text-xs mt-1 leading-relaxed" style={{ color: '#5f4580' }}>
+                      温柔淡紫色系！拐杖糖上导航栏、明亮清晰水彩侧边栏、立体榭寄生铃铛输入框，搭配透明啃中苹果卡片与手拉手姜饼人按钮。
                     </p>
                   </div>
                 </div>
@@ -601,7 +621,7 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
                           css: buildChristmasGlobalCss(),
                           source: 'featured',
                           summary:
-                            '拐杖糖上导航栏、明亮侧边栏、立体榭寄生铃铛输入框、透明啃中苹果与手拉手姜饼人页签',
+                            '淡紫星雪配色、拐杖糖上导航栏、明亮侧边栏、立体榭寄生铃铛输入框、透明啃中苹果与手拉手姜饼人按钮',
                           previewImageUrl: CHRISTMAS_ASSETS.bittenApple,
                           bgImageUrl: CHRISTMAS_ASSETS.chatBg,
                           overlayOpacity: 0.16,
@@ -619,9 +639,9 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
                     }}
                     className="nocturne-btn inline-flex items-center gap-1 px-3 py-2 text-xs rounded-full border cursor-pointer"
                     style={{
-                      borderColor: 'rgba(184, 134, 53, 0.48)',
-                      backgroundColor: 'rgba(255, 255, 255, 0.84)',
-                      color: '#5e3246',
+                      borderColor: 'rgba(176, 148, 220, 0.52)',
+                      backgroundColor: 'rgba(255, 255, 255, 0.86)',
+                      color: '#4e337a',
                     }}
                   >
                     <Code2 size={12} />
@@ -632,8 +652,8 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
                     onClick={() => onChange(buildChristmasThemePatch(styleConfig))}
                     className="nocturne-btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-full cursor-pointer shadow-md"
                     style={{
-                      background: 'linear-gradient(135deg, #de5f7e 0%, #b83b58 100%)',
-                      color: '#fff8fa',
+                      background: 'linear-gradient(135deg, #9d7ad4 0%, #7a55b8 100%)',
+                      color: '#fdfbff',
                     }}
                   >
                     <Sparkles size={13} />
@@ -648,18 +668,18 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
               <div
                 className="px-4 py-1.5 border-t flex items-center justify-between gap-3"
                 style={{
-                  borderColor: 'rgba(220, 168, 178, 0.34)',
-                  backgroundColor: 'rgba(255, 248, 250, 0.62)',
+                  borderColor: 'rgba(182, 156, 226, 0.34)',
+                  backgroundColor: 'rgba(248, 244, 255, 0.66)',
                 }}
               >
-                <span className="text-[11px] font-medium" style={{ color: '#8f4a62' }}>
-                  含：拐杖糖顶栏 · 榭寄生铃铛输入框 · 透明啃中苹果 · 手拉手姜饼人
+                <span className="text-[11px] font-medium" style={{ color: '#6b48a4' }}>
+                  含：淡紫拐杖糖顶栏 · 榭寄生铃铛输入框 · 透明啃中苹果 · 手拉手姜饼人
                 </span>
                 <img
                   src={CHRISTMAS_ASSETS.gingerbreadGarland}
                   alt="连着的姜饼人装饰"
                   referrerPolicy="no-referrer"
-                  className="h-9 w-auto object-contain drop-shadow-[0_3px_6px_rgba(132,68,36,0.18)] shrink-0"
+                  className="h-9 w-auto object-contain drop-shadow-[0_3px_6px_rgba(114,82,168,0.18)] shrink-0"
                 />
               </div>
             </div>
@@ -800,6 +820,143 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
                 />
               </div>
             </div>
+
+            {/* 海洋限定美化包：碧海汐梦 · 幻光人鱼 */}
+            <div
+              className="rounded-2xl border overflow-hidden relative nocturne-panel"
+              style={{
+                borderColor:
+                  activeSchemeId === OCEAN_SCHEME_ID
+                    ? 'var(--accent)'
+                    : 'rgba(112, 198, 220, 0.56)',
+                backgroundImage: `linear-gradient(95deg, rgba(246, 253, 255, 0.92) 0%, rgba(232, 249, 255, 0.66) 52%, rgba(226, 242, 255, 0.34) 100%), url("${OCEAN_ASSETS.chatBg}")`,
+                backgroundSize: 'cover',
+                backgroundPosition: 'right center',
+              }}
+            >
+              <div className="p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                  <div className="shrink-0 flex items-center justify-center">
+                    <img
+                      src={OCEAN_ASSETS.bubble}
+                      alt="碧海汐梦虹彩水泡"
+                      referrerPolicy="no-referrer"
+                      className="w-16 h-16 sm:w-[76px] sm:h-[76px] object-contain drop-shadow-[0_8px_14px_rgba(29,144,176,0.26)] select-none transition-transform duration-300 hover:scale-105 hover:-rotate-3"
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3
+                        className="font-display text-sm sm:text-base font-semibold"
+                        style={{ color: '#143f54' }}
+                      >
+                        碧海汐梦 · 幻光人鱼限定主题
+                      </h3>
+                      <span
+                        className="px-2 py-0.5 rounded-full text-[10px] font-medium border"
+                        style={{
+                          backgroundColor: 'rgba(29, 144, 176, 0.14)',
+                          borderColor: 'rgba(29, 144, 176, 0.38)',
+                          color: '#126e8c',
+                        }}
+                      >
+                        精选
+                      </span>
+                      {activeSchemeId === OCEAN_SCHEME_ID && (
+                        <span
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium"
+                          style={{ backgroundColor: '#1d90b0', color: '#f7feff' }}
+                        >
+                          <img
+                            src={OCEAN_ASSETS.mermaid}
+                            alt=""
+                            referrerPolicy="no-referrer"
+                            className="w-5 h-3 object-contain"
+                          />
+                          <span>使用中</span>
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs mt-1 leading-relaxed" style={{ color: '#2e677e' }}>
+                      翻涌碧蓝海浪顶栏、多种水母与气泡海洋背景、透明虹彩水泡功能卡、侧躺美人鱼页签按钮，搭配左侧珊瑚海草与右侧珍珠贝壳输入框。
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const exists = globalSchemes.some((s) => s.id === OCEAN_SCHEME_ID);
+                      if (!exists) {
+                        const oceanScheme: GlobalCssScheme = {
+                          id: OCEAN_SCHEME_ID,
+                          name: OCEAN_SCHEME_NAME,
+                          css: buildOceanGlobalCss(),
+                          source: 'featured',
+                          summary:
+                            '翻涌海浪顶栏、多种水母气泡海洋、虹彩水泡功能卡、侧躺美人鱼按钮、左侧珊瑚海草与右侧珍珠贝壳输入框',
+                          previewImageUrl: OCEAN_ASSETS.bubble,
+                          bgImageUrl: OCEAN_ASSETS.chatBg,
+                          overlayOpacity: 0.12,
+                          themeMode: 'light',
+                          updatedAt: new Date().toISOString(),
+                        };
+                        onChange({
+                          globalCssSchemes: [oceanScheme, ...globalSchemes],
+                          activeGlobalCssSchemeId: OCEAN_SCHEME_ID,
+                        });
+                      } else {
+                        onChange({ activeGlobalCssSchemeId: OCEAN_SCHEME_ID });
+                      }
+                      setSubTab('splash');
+                    }}
+                    className="nocturne-btn inline-flex items-center gap-1 px-3 py-2 text-xs rounded-full border cursor-pointer"
+                    style={{
+                      borderColor: 'rgba(110, 196, 220, 0.56)',
+                      backgroundColor: 'rgba(255, 255, 255, 0.88)',
+                      color: '#15546e',
+                    }}
+                  >
+                    <Code2 size={12} />
+                    <span>查看/编辑代码</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChange(buildOceanThemePatch(styleConfig))}
+                    className="nocturne-btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-full cursor-pointer shadow-md"
+                    style={{
+                      background: 'linear-gradient(135deg, #32a8c8 0%, #1d86ab 100%)',
+                      color: '#f8feff',
+                    }}
+                  >
+                    <Sparkles size={13} />
+                    <span>
+                      {activeSchemeId === OCEAN_SCHEME_ID ? '重新套用' : '套用此美化包'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {/* 底部侧躺美人鱼装饰丝带 */}
+              <div
+                className="px-4 py-1.5 border-t flex items-center justify-between gap-3"
+                style={{
+                  borderColor: 'rgba(124, 202, 224, 0.34)',
+                  backgroundColor: 'rgba(242, 252, 255, 0.68)',
+                }}
+              >
+                <span className="text-[11px] font-medium" style={{ color: '#1b6d88' }}>
+                  含：海浪顶栏 · 珊瑚海草与珍珠贝壳输入框 · 虹彩水泡卡 · 侧躺美人鱼按钮
+                </span>
+                <img
+                  src={OCEAN_ASSETS.mermaid}
+                  alt="侧躺美人鱼装饰"
+                  referrerPolicy="no-referrer"
+                  className="h-9 w-auto object-contain drop-shadow-[0_3px_6px_rgba(24,108,138,0.22)] shrink-0"
+                />
+              </div>
+            </div>
           </div>
 
           {/* 小助手「泪」与自建美化包 */}
@@ -811,7 +968,10 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
                   小助手「泪」与专属美化包（
                   {
                     globalSchemes.filter(
-                      (s) => s.id !== CHRISTMAS_SCHEME_ID && s.id !== HALLOWEEN_SCHEME_ID
+                      (s) =>
+                        s.id !== CHRISTMAS_SCHEME_ID &&
+                        s.id !== HALLOWEEN_SCHEME_ID &&
+                        s.id !== OCEAN_SCHEME_ID
                     ).length
                   }
                   ）
@@ -837,7 +997,10 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
 
             {(() => {
               const userPacks = globalSchemes.filter(
-                (s) => s.id !== CHRISTMAS_SCHEME_ID && s.id !== HALLOWEEN_SCHEME_ID
+                (s) =>
+                  s.id !== CHRISTMAS_SCHEME_ID &&
+                  s.id !== HALLOWEEN_SCHEME_ID &&
+                  s.id !== OCEAN_SCHEME_ID
               );
               if (userPacks.length === 0) {
                 return (
@@ -1361,7 +1524,7 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
                   }
                   className={`nocturne-tab-btn ${
                     themeStyle === 'gothic' ? 'nocturne-tab-btn-active ' : ''
-                  }py-2 px-2 text-xs rounded-md border transition-colors whitespace-nowrap cursor-pointer`}
+                  }py-2 px-1.5 sm:px-2 text-[11px] sm:text-xs rounded-md border transition-colors whitespace-normal sm:whitespace-nowrap text-center leading-tight cursor-pointer`}
                   style={{
                     borderColor: themeStyle === 'gothic' ? '#7b2432' : 'var(--border-brass)',
                     backgroundColor: themeStyle === 'gothic' ? '#7b2432' : 'var(--bg-input)',
@@ -1382,7 +1545,7 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
                   }
                   className={`nocturne-tab-btn ${
                     isChineseStyle ? 'nocturne-tab-btn-active ' : ''
-                  }py-2 px-2 text-xs rounded-md border transition-colors whitespace-nowrap cursor-pointer`}
+                  }py-2 px-1.5 sm:px-2 text-[11px] sm:text-xs rounded-md border transition-colors whitespace-normal sm:whitespace-nowrap text-center leading-tight cursor-pointer`}
                   style={{
                     borderColor: isChineseStyle ? '#1d4e3f' : 'var(--border-brass)',
                     backgroundColor: isChineseStyle ? '#1d4e3f' : 'var(--bg-input)',
@@ -1403,7 +1566,7 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
                   }
                   className={`nocturne-tab-btn ${
                     isCyberStyle ? 'nocturne-tab-btn-active ' : ''
-                  }py-2 px-2 text-xs rounded-md border transition-colors whitespace-nowrap cursor-pointer`}
+                  }py-2 px-1.5 sm:px-2 text-[11px] sm:text-xs rounded-md border transition-colors whitespace-normal sm:whitespace-nowrap text-center leading-tight cursor-pointer`}
                   style={{
                     borderColor: isCyberStyle ? '#5b4bdb' : 'var(--border-brass)',
                     backgroundColor: isCyberStyle ? '#5b4bdb' : 'var(--bg-input)',

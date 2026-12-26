@@ -29,6 +29,11 @@ import {
   HALLOWEEN_CSS_MARKER,
   HALLOWEEN_SCHEME_ID,
 } from './utils/halloweenTheme';
+import {
+  buildOceanGlobalCss,
+  OCEAN_CSS_MARKER,
+  OCEAN_SCHEME_ID,
+} from './utils/oceanTheme';
 import type {
   AppRoute,
   CharacterCard,
@@ -449,6 +454,7 @@ export default function App() {
   // 计算当前启用的全局自定义美化代码（仅作用于 #nocturne_app_shell，绝不影响开屏动画）
   const isChristmasActive = db.styleConfig.activeGlobalCssSchemeId === CHRISTMAS_SCHEME_ID;
   const isHalloweenActive = db.styleConfig.activeGlobalCssSchemeId === HALLOWEEN_SCHEME_ID;
+  const isOceanActive = db.styleConfig.activeGlobalCssSchemeId === OCEAN_SCHEME_ID;
   const activeGlobalCssRaw = (() => {
     if (!db.styleConfig.activeGlobalCssSchemeId || !Array.isArray(db.styleConfig.globalCssSchemes)) {
       return '';
@@ -462,6 +468,9 @@ export default function App() {
     }
     if (isHalloweenActive && !raw.includes(HALLOWEEN_CSS_MARKER)) {
       return buildHalloweenGlobalCss();
+    }
+    if (isOceanActive && !raw.includes(OCEAN_CSS_MARKER)) {
+      return buildOceanGlobalCss();
     }
     return raw;
   })();
@@ -679,7 +688,7 @@ export default function App() {
   return (
     <div
       id="nocturne_app_shell"
-      className="min-h-screen flex flex-col"
+      className="min-h-screen flex flex-col overflow-x-clip"
       style={{ backgroundColor: 'var(--bg-canvas)', color: 'var(--fg-primary)' }}
     >
       {scopedGlobalCss && <style id="nocturne-global-custom-css">{scopedGlobalCss}</style>}
