@@ -4,6 +4,7 @@ import {
   Database,
   Download,
   FlaskConical,
+  Image as ImageIcon,
   Palette,
   Regex,
   RotateCcw,
@@ -31,6 +32,7 @@ import {
 } from '../utils/storage';
 import { ApiEndpointsPanel } from './ApiEndpointsPanel';
 import { ContextLabPanel } from './ContextLabPanel';
+import { ImageBedPanel } from './ImageBedPanel';
 import { PresetsPanel } from './PresetsPanel';
 import { RegexGroupsPanel } from './RegexGroupsPanel';
 import { ThemePanel } from './ThemePanel';
@@ -181,6 +183,13 @@ export function SettingsView({
       } · 含页面美化`,
       desc: '统一管理聊天页面与页面美化，全局风格与明暗配色切换、背景调节、CSS 及美化教程。',
       icon: <Palette size={18} />,
+    },
+    {
+      id: 'imagebed',
+      title: '图床',
+      meta: `内置素材 + 外链 ${(db.imageBedItems || []).length}`,
+      desc: '上传透明底头像框/贴纸/背景生成稳定 URL，收藏外链并取用内置三套主题插画链接与自适应 CSS。',
+      icon: <ImageIcon size={18} />,
     },
     {
       id: 'database',
@@ -382,6 +391,19 @@ export function SettingsView({
           styleConfig={db.styleConfig}
           onChange={updateStyle}
           onReplaySplash={onReplaySplash}
+          onOpenImageBed={() => onChangeTab('imagebed')}
+        />
+      )}
+
+      {/* 子面板：图床（上传托管 + 内置美化素材 + 外链收藏） */}
+      {tab === 'imagebed' && (
+        <ImageBedPanel
+          externalItems={db.imageBedItems || []}
+          onChangeExternalItems={(next) =>
+            onUpdateDb((prev) => ({ ...prev, imageBedItems: next }))
+          }
+          onApplyBackground={updateStyle}
+          onGoToTheme={() => onChangeTab('styles')}
         />
       )}
 

@@ -26,6 +26,12 @@ import type {
   ModelConfig,
   UserProfile,
 } from '../types/nocturne';
+import {
+  buildApiUrl,
+  readApiErrorMessage,
+  sanitizeAuthToken,
+  sanitizeRelayBaseUrl,
+} from '../utils/apiClient';
 import { generateId } from '../utils/storage';
 
 const PURPOSE_META: Array<{
@@ -85,7 +91,7 @@ export function ApiEndpointsPanel({
   useEffect(() => {
     let alive = true;
     setHealth((h) => ({ ...h, checking: true }));
-    fetch('/api/health')
+    fetch(buildApiUrl('/api/health'))
       .then((r) => r.json())
       .then((data: { ok?: boolean; configured?: boolean }) => {
         if (!alive) return;
@@ -180,8 +186,19 @@ export function ApiEndpointsPanel({
     setSaveNotice('');
     try {
       if (ep.providerType === 'builtin-gemini') {
-        const res = await fetch('/api/health');
-        const data = (await res.json()) as { ok?: boolean; configured?: boolean };
+        const healthUrl = buildApiUrl('/api/health');
+        const res = await fetch(healthUrl);
+        if (!res.ok) {
+          const errMsg = await readApiErrorMessage(res, `检测失败（${res.status}）`, '/api/health');
+          updateEndpoint(ep.id, {
+            lastTestedAt: new Date().toISOString(),
+            lastTestOk: false,
+            lastTestMessage: errMsg,
+          });
+          setSaveNotice(errMsg);
+          return;
+        }
+        const data = (await res.json().catch(() => ({}))) as { ok?: boolean; configured?: boolean };
         const ok = Boolean(data.ok && data.configured);
         updateEndpoint(ep.id, {
           lastTestedAt: new Date().toISOString(),
@@ -192,14 +209,34 @@ export function ApiEndpointsPanel({
         return;
       }
 
-      const res = await fetch('/api/custom-proxy/test', {
+      const cleanedUrl = sanitizeRelayBaseUrl(ep.baseUrl);
+      const cleanedToken = sanitizeAuthToken(ep.authToken);
+      if (cleanedUrl !== ep.baseUrl || cleanedToken !== ep.authToken) {
+        updateEndpoint(ep.id, {
+          baseUrl: cleanedUrl || ep.baseUrl,
+          authToken: cleanedToken,
+        });
+      }
+
+      const testPath = '/api/custom-proxy/test';
+      const res = await fetch(buildApiUrl(testPath), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          baseUrl: ep.baseUrl,
-          authToken: ep.authToken,
+          baseUrl: cleanedUrl || ep.baseUrl,
+          authToken: cleanedToken,
         }),
       });
+      if (!res.ok) {
+        const errMsg = await readApiErrorMessage(res, `测试失败（${res.status}）`, testPath);
+        updateEndpoint(ep.id, {
+          lastTestedAt: new Date().toISOString(),
+          lastTestOk: false,
+          lastTestMessage: errMsg,
+        });
+        setSaveNotice(errMsg);
+        return;
+      }
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
         models?: string[];
@@ -207,7 +244,7 @@ export function ApiEndpointsPanel({
         message?: string;
         error?: string;
       };
-      if (!res.ok || !data.ok) {
+      if (!data.ok) {
         const errMsg = data.error || `测试失败（${res.status}）`;
         updateEndpoint(ep.id, {
           lastTestedAt: new Date().toISOString(),
@@ -221,10 +258,9 @@ export function ApiEndpointsPanel({
       const mergedModels = Array.from(
         new Set([...(Array.isArray(data.models) ? data.models : []), ...ep.models])
       );
-      const cleanToken = ep.authToken.trim().replace(/^Bearer\s+/i, '').trim();
       updateEndpoint(ep.id, {
-        ...(data.resolvedBaseUrl ? { baseUrl: data.resolvedBaseUrl } : {}),
-        ...(cleanToken !== ep.authToken ? { authToken: cleanToken } : {}),
+        ...(data.resolvedBaseUrl ? { baseUrl: data.resolvedBaseUrl } : cleanedUrl ? { baseUrl: cleanedUrl } : {}),
+        ...(cleanedToken !== ep.authToken ? { authToken: cleanedToken } : {}),
         models: mergedModels,
         lastTestedAt: new Date().toISOString(),
         lastTestOk: true,
@@ -779,8 +815,15 @@ export function ApiEndpointsPanel({
                 </label>
                 <input
                   type="text"
+                  inputMode="url"
                   value={activeEndpoint.baseUrl}
                   onChange={(e) => updateEndpoint(activeEndpoint.id, { baseUrl: e.target.value })}
+                  onBlur={() => {
+                    const cleaned = sanitizeRelayBaseUrl(activeEndpoint.baseUrl);
+                    if (cleaned && cleaned !== activeEndpoint.baseUrl) {
+                      updateEndpoint(activeEndpoint.id, { baseUrl: cleaned });
+                    }
+                  }}
                   placeholder="https://api.example.com/v1"
                   autoCapitalize="none"
                   autoCorrect="off"

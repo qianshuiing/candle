@@ -517,6 +517,7 @@ export function createDefaultDatabase(): NocturneDatabase {
       },
     ],
     galleryItems: [],
+    imageBedItems: [],
     voiceProfiles: [
       {
         id: 'voice-kore',

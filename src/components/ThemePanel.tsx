@@ -43,6 +43,7 @@ interface ThemePanelProps {
   styleConfig: GlobalStyleConfig;
   onChange: (patch: Partial<GlobalStyleConfig>) => void;
   onReplaySplash: () => void;
+  onOpenImageBed?: () => void;
 }
 
 type ThemeSubTab = 'chat' | 'packs' | 'splash' | 'guide';
@@ -274,7 +275,7 @@ const SELECTOR_GROUPS: SelectorGroup[] = [
   },
 ];
 
-export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanelProps) {
+export function ThemePanel({ styleConfig, onChange, onReplaySplash, onOpenImageBed }: ThemePanelProps) {
   const [subTab, setSubTab] = useState<ThemeSubTab>('chat');
   const [copiedKey, setCopiedKey] = useState('');
 
@@ -541,11 +542,28 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
 
           {/* 精选内置美化包 */}
           <div className="flex flex-col gap-2.5">
-            <div className="flex items-center gap-2 px-1">
-              <Sparkles size={13} style={{ color: 'var(--brass)' }} />
-              <span className="text-xs font-medium" style={{ color: 'var(--fg-secondary)' }}>
-                精选限定美化包
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+              <div className="flex items-center gap-2">
+                <Sparkles size={13} style={{ color: 'var(--brass)' }} />
+                <span className="text-xs font-medium" style={{ color: 'var(--fg-secondary)' }}>
+                  精选限定美化包
+                </span>
+              </div>
+              {onOpenImageBed && (
+                <button
+                  type="button"
+                  onClick={onOpenImageBed}
+                  className="nocturne-btn inline-flex items-center gap-1 px-2.5 py-1 text-[11px] rounded-full border cursor-pointer"
+                  style={{
+                    borderColor: 'var(--border-brass)',
+                    backgroundColor: 'var(--bg-elevated)',
+                    color: 'var(--brass)',
+                  }}
+                >
+                  <Sparkles size={11} />
+                  <span>打开图床获取头像框 / 美化 URL</span>
+                </button>
+              )}
             </div>
 
             <div
@@ -554,8 +572,9 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
                 borderColor:
                   activeSchemeId === CHRISTMAS_SCHEME_ID
                     ? 'var(--accent)'
-                    : 'rgba(176, 148, 222, 0.56)',
-                backgroundImage: `linear-gradient(95deg, rgba(250, 246, 255, 0.92) 0%, rgba(242, 234, 255, 0.7) 52%, rgba(232, 238, 255, 0.36) 100%), url("${CHRISTMAS_ASSETS.appleCardBg}")`,
+                    : 'rgba(220, 134, 156, 0.56)',
+                backgroundColor: '#f8dce4',
+                backgroundImage: `linear-gradient(95deg, rgba(255, 245, 248, 0.92) 0%, rgba(255, 232, 238, 0.72) 54%, rgba(255, 240, 236, 0.36) 100%), url("${CHRISTMAS_ASSETS.appleCardBg}")`,
                 backgroundSize: 'cover',
                 backgroundPosition: 'right center',
               }}
@@ -563,31 +582,30 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
               <div className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                 <div className="flex items-start sm:items-center gap-3.5 min-w-0 flex-1">
                   <div
-                    className="w-14 h-14 sm:w-[76px] sm:h-[76px] rounded-2xl bg-white/80 border shadow-sm p-1.5 shrink-0 flex items-center justify-center"
-                    style={{ borderColor: 'rgba(176, 148, 222, 0.5)' }}
+                    className="w-14 h-14 sm:w-[76px] sm:h-[76px] rounded-2xl bg-white/85 border shadow-sm p-1.5 shrink-0 flex items-center justify-center"
+                    style={{ borderColor: 'rgba(220, 134, 156, 0.5)' }}
                   >
                     <img
                       src={CHRISTMAS_ASSETS.bittenApple}
-                      alt="啃了中间的淡紫圣诞平安果"
+                      alt="啃了中间的绯红圣诞平安果"
                       referrerPolicy="no-referrer"
-                      className="w-full h-full object-contain drop-shadow-[0_6px_12px_rgba(124,90,182,0.28)] select-none transition-transform duration-300 hover:scale-105 hover:-rotate-3"
-                      style={{ filter: 'hue-rotate(-32deg) saturate(0.84)' }}
+                      className="w-full h-full object-contain drop-shadow-[0_6px_12px_rgba(184,50,84,0.28)] select-none transition-transform duration-300 hover:scale-105 hover:-rotate-3"
                     />
                   </div>
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <h3
                         className="font-display text-sm sm:text-base font-semibold"
-                        style={{ color: '#33204a' }}
+                        style={{ color: '#4b1d2b' }}
                       >
-                        圣诞星雪 · 淡紫唯美限定主题
+                        圣诞星雪 · 绯红粉雪限定主题
                       </h3>
                       <span
                         className="px-2 py-0.5 rounded-full text-[10px] font-medium border"
                         style={{
-                          backgroundColor: 'rgba(139, 104, 196, 0.14)',
-                          borderColor: 'rgba(139, 104, 196, 0.38)',
-                          color: '#6b48a4',
+                          backgroundColor: 'rgba(200, 66, 98, 0.14)',
+                          borderColor: 'rgba(200, 66, 98, 0.38)',
+                          color: '#a82e4e',
                         }}
                       >
                         精选
@@ -595,7 +613,7 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
                       {activeSchemeId === CHRISTMAS_SCHEME_ID && (
                         <span
                           className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium"
-                          style={{ backgroundColor: '#7d59b8', color: '#fdfbff' }}
+                          style={{ backgroundColor: '#c84262', color: '#fff9fb' }}
                         >
                           <img
                             src={CHRISTMAS_ASSETS.gingerbreadPair}
@@ -607,8 +625,8 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
                         </span>
                       )}
                     </div>
-                    <p className="text-xs mt-1 leading-relaxed" style={{ color: '#5f4580' }}>
-                      温柔淡紫色系！拐杖糖上导航栏、明亮清晰水彩侧边栏、立体榭寄生铃铛输入框，搭配透明啃中苹果卡片与手拉手姜饼人按钮。
+                    <p className="text-xs mt-1 leading-relaxed" style={{ color: '#7e394b' }}>
+                      温柔粉红莓果色调！原色拐杖糖顶栏、暖红粉雪水彩侧边栏、原色榭寄生金铃输入框，搭配透明啃中平安果卡片与手拉手姜饼人按钮。
                     </p>
                   </div>
                 </div>
@@ -625,10 +643,10 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
                           css: buildChristmasGlobalCss(),
                           source: 'featured',
                           summary:
-                            '淡紫星雪配色、拐杖糖上导航栏、明亮侧边栏、立体榭寄生铃铛输入框、透明啃中苹果与手拉手姜饼人按钮',
+                            '绯红粉雪配色、拐杖糖上导航栏、明亮侧边栏、原色榭寄生金铃输入框、透明啃中平安果与手拉手姜饼人按钮',
                           previewImageUrl: CHRISTMAS_ASSETS.bittenApple,
                           bgImageUrl: CHRISTMAS_ASSETS.chatBg,
-                          overlayOpacity: 0.16,
+                          overlayOpacity: 0.14,
                           themeMode: 'light',
                           updatedAt: new Date().toISOString(),
                         };
@@ -643,9 +661,9 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
                     }}
                     className="nocturne-btn inline-flex items-center justify-center gap-1 px-3 py-2 text-xs rounded-full border cursor-pointer"
                     style={{
-                      borderColor: 'rgba(176, 148, 220, 0.52)',
-                      backgroundColor: 'rgba(255, 255, 255, 0.86)',
-                      color: '#4e337a',
+                      borderColor: 'rgba(220, 134, 156, 0.52)',
+                      backgroundColor: 'rgba(255, 255, 255, 0.88)',
+                      color: '#7a223a',
                     }}
                   >
                     <Code2 size={12} />
@@ -656,8 +674,8 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
                     onClick={() => onChange(buildChristmasThemePatch(styleConfig))}
                     className="nocturne-btn-primary inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-medium rounded-full cursor-pointer shadow-md"
                     style={{
-                      background: 'linear-gradient(135deg, #9d7ad4 0%, #7a55b8 100%)',
-                      color: '#fdfbff',
+                      background: 'linear-gradient(135deg, #de5c7c 0%, #b83254 100%)',
+                      color: '#fff9fb',
                     }}
                   >
                     <Sparkles size={13} />
@@ -672,18 +690,18 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
               <div
                 className="px-4 py-2 sm:py-1.5 border-t flex items-center justify-between gap-3"
                 style={{
-                  borderColor: 'rgba(182, 156, 226, 0.34)',
-                  backgroundColor: 'rgba(248, 244, 255, 0.66)',
+                  borderColor: 'rgba(220, 138, 160, 0.34)',
+                  backgroundColor: 'rgba(255, 245, 248, 0.72)',
                 }}
               >
-                <span className="text-[11px] font-medium" style={{ color: '#6b48a4' }}>
-                  含：淡紫拐杖糖顶栏 · 榭寄生铃铛输入框 · 透明啃中苹果 · 手拉手姜饼人
+                <span className="text-[11px] font-medium" style={{ color: '#a82e4e' }}>
+                  含：粉红拐杖糖顶栏 · 榭寄生金铃输入框 · 透明啃中平安果 · 手拉手姜饼人
                 </span>
                 <img
                   src={CHRISTMAS_ASSETS.gingerbreadGarland}
                   alt="连着的姜饼人装饰"
                   referrerPolicy="no-referrer"
-                  className="hidden sm:block h-9 w-auto object-contain drop-shadow-[0_3px_6px_rgba(114,82,168,0.18)] shrink-0"
+                  className="hidden sm:block h-9 w-auto object-contain drop-shadow-[0_3px_6px_rgba(164,58,86,0.18)] shrink-0"
                 />
               </div>
             </div>

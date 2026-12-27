@@ -57,6 +57,12 @@ import type {
   WorldbookBook,
   WorldbookEntry,
 } from '../types/nocturne';
+import {
+  buildApiUrl,
+  readApiErrorMessage,
+  sanitizeAuthToken,
+  sanitizeRelayBaseUrl,
+} from '../utils/apiClient';
 import { assembleContextPreview, splitThinkTags } from '../utils/context';
 import { applyRegexRules, buildCharacterOpeningList, scopeCustomCssToChat } from '../utils/parser';
 import { downloadJsonFile, formatTimeShort, generateId } from '../utils/storage';
@@ -736,15 +742,15 @@ export function ChatView({
     };
 
     try {
-      const response = await fetch(endpointPath, {
+      const response = await fetch(buildApiUrl(endpointPath), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
         body: JSON.stringify(
           isCustomEndpoint
             ? {
-                baseUrl: activeEndpoint.baseUrl.trim(),
-                authToken: activeEndpoint.authToken.trim(),
+                baseUrl: sanitizeRelayBaseUrl(activeEndpoint.baseUrl),
+                authToken: sanitizeAuthToken(activeEndpoint.authToken),
                 modelId:
                   activeModelLabel.trim() ||
                   activeEndpoint.favoriteModels[0] ||
@@ -768,8 +774,12 @@ export function ChatView({
       });
 
       if (!response.ok) {
-        const errData = (await response.json().catch(() => ({}))) as { error?: string };
-        throw new Error(errData.error || `请求失败（${response.status}）`);
+        const errMsg = await readApiErrorMessage(
+          response,
+          `请求失败（${response.status}）`,
+          endpointPath
+        );
+        throw new Error(errMsg);
       }
 
       const mergeContinuation = (prev: string, added: string) => {
@@ -1129,14 +1139,15 @@ export function ChatView({
     setGeneratingImageMsgId(target.id);
     showToast('正在为回复绘制配图…');
     try {
-      const res = await fetch(useCustom ? '/api/custom-proxy/image' : '/api/image', {
+      const imgPath = useCustom ? '/api/custom-proxy/image' : '/api/image';
+      const res = await fetch(buildApiUrl(imgPath), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(
           useCustom && explicitImageEp
             ? {
-                baseUrl: explicitImageEp.baseUrl.trim(),
-                authToken: explicitImageEp.authToken.trim(),
+                baseUrl: sanitizeRelayBaseUrl(explicitImageEp.baseUrl),
+                authToken: sanitizeAuthToken(explicitImageEp.authToken),
                 modelId:
                   binding.modelId.trim() ||
                   explicitImageEp.favoriteModels[0] ||
@@ -1153,8 +1164,12 @@ export function ChatView({
               }
         ),
       });
+      if (!res.ok) {
+        const errMsg = await readApiErrorMessage(res, `生图失败（${res.status}）`, imgPath);
+        throw new Error(errMsg);
+      }
       const data = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
-      if (!res.ok || !data.url) {
+      if (!data.url) {
         throw new Error(data.error || '生图失败，请检查生图 API 配置。');
       }
       const newImg: GeneratedChatImage = {
@@ -1264,14 +1279,15 @@ export function ChatView({
     const binding = resolvePurposeBinding(modelConfig, apiEndpoints, 'voice');
     const useCustom = Boolean(explicitVoiceEp && explicitVoiceEp.providerType === 'openai-compatible');
 
-    const res = await fetch(useCustom ? '/api/custom-proxy/tts' : '/api/tts', {
+    const ttsPath = useCustom ? '/api/custom-proxy/tts' : '/api/tts';
+    const res = await fetch(buildApiUrl(ttsPath), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(
         useCustom && explicitVoiceEp
           ? {
-              baseUrl: explicitVoiceEp.baseUrl.trim(),
-              authToken: explicitVoiceEp.authToken.trim(),
+              baseUrl: sanitizeRelayBaseUrl(explicitVoiceEp.baseUrl),
+              authToken: sanitizeAuthToken(explicitVoiceEp.authToken),
               modelId:
                 binding.modelId.trim() ||
                 explicitVoiceEp.favoriteModels[0] ||
@@ -1288,8 +1304,12 @@ export function ChatView({
             }
       ),
     });
+    if (!res.ok) {
+      const errMsg = await readApiErrorMessage(res, `语音合成失败（${res.status}）`, ttsPath);
+      throw new Error(errMsg);
+    }
     const data = (await res.json().catch(() => ({}))) as { audioUrl?: string; error?: string };
-    if (!res.ok || !data.audioUrl) {
+    if (!data.audioUrl) {
       throw new Error(data.error || '语音合成失败，请检查语音 API 配置。');
     }
 

@@ -345,6 +345,47 @@ function mergeWithDefaults(
         : imagePresets[0]?.id || '',
     galleryAlbums,
     galleryItems,
+    imageBedItems: Array.isArray(input.imageBedItems)
+      ? input.imageBedItems
+          .filter((item) => item && typeof item === 'object' && typeof item.url === 'string')
+          .map((item, idx) => {
+            const rawUrl = item.url.trim();
+            const isSafeRelative = rawUrl.startsWith('/api/image-bed/files/') || rawUrl.startsWith('/assets/');
+            let safeUrl = '';
+            if (isSafeRelative && !rawUrl.includes('..')) {
+              safeUrl = rawUrl;
+            } else {
+              try {
+                const parsed = new URL(rawUrl);
+                if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+                  safeUrl = parsed.toString();
+                }
+              } catch {
+                safeUrl = '';
+              }
+            }
+            const allowedTags = new Set(['头像框', '背景', '输入框角饰', '卡片贴纸', '其他']);
+            return {
+              id: typeof item.id === 'string' && item.id.trim() ? item.id : `ib-import-${idx}`,
+              title: typeof item.title === 'string' && item.title.trim() ? item.title.trim() : '未命名图片',
+              url: safeUrl,
+              tag: (typeof item.tag === 'string' && allowedTags.has(item.tag) ? item.tag : '其他') as
+                | '头像框'
+                | '背景'
+                | '输入框角饰'
+                | '卡片贴纸'
+                | '其他',
+              source: item.source === 'upload' ? ('upload' as const) : ('external' as const),
+              mimeType: typeof item.mimeType === 'string' ? item.mimeType : undefined,
+              sizeBytes: typeof item.sizeBytes === 'number' && Number.isFinite(item.sizeBytes) ? item.sizeBytes : undefined,
+              createdAt:
+                typeof item.createdAt === 'string' && item.createdAt
+                  ? item.createdAt
+                  : new Date().toISOString(),
+            };
+          })
+          .filter((item) => Boolean(item.url))
+      : fallback.imageBedItems || [],
     voiceProfiles,
     activeVoiceProfileId:
       typeof input.activeVoiceProfileId === 'string' &&

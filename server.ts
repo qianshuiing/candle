@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import express from 'express';
+import crypto from 'node:crypto';
 import fs from 'fs';
 import dns from 'node:dns/promises';
 import net from 'node:net';
@@ -26,7 +27,12 @@ const audioAi = new GoogleGenAI({
 
 const app = express();
 app.disable('x-powered-by');
-app.use(express.json({ limit: '1mb' }));
+const defaultJsonParser = express.json({ limit: '3mb' });
+const imageBedUploadJsonParser = express.json({ limit: '8mb' });
+app.use((req, res, next) => {
+  if (req.path === '/api/image-bed/upload') return next();
+  return defaultJsonParser(req, res, next);
+});
 
 interface IncomingMessage {
   role: 'user' | 'assistant';
@@ -133,12 +139,18 @@ function normalizeAndValidateBaseUrl(raw: unknown): { ok: true; url: string; has
   if (typeof raw !== 'string') {
     return { ok: false, error: '请填写有效的 API 接口地址。' };
   }
-  let cleaned = cleanInvisibleChars(raw);
+  let cleaned = cleanInvisibleChars(raw)
+    // 兼容手机输入法误输入的中文全角符号与剪贴板夹杂的空格/换行
+    .replace(/：/g, ':')
+    .replace(/／/g, '/')
+    .replace(/．/g, '.')
+    .replace(/^[‘’“”'"]+|[‘’“”'"]+$/g, '')
+    .replace(/[，。；、]+$/g, '')
+    .replace(/\s+/g, '')
+    .trim();
   if (!cleaned) {
     return { ok: false, error: '请填写有效的 API 接口地址。' };
   }
-  // 去掉首尾引号和误粘的中文逗号/句号
-  cleaned = cleaned.replace(/^['"]+|['"]+$/g, '').replace(/[，。；、]+$/g, '').trim();
   // 如果用户忘记输入协议头（例如 api.example.com/v1），自动补全 https://
   if (!/^[a-zA-Z][a-zA-Z\d+.-]*:\/\//.test(cleaned)) {
     cleaned = `https://${cleaned}`;
@@ -216,8 +228,7 @@ async function assertPublicHost(targetUrl: string): Promise<{ ok: true } | { ok:
   return { ok: true };
 }
 
-const RELAY_USER_AGENT =
-  'Mozilla/5.0 (compatible; NocturneRelayClient/1.0; +https://nocturne.local)';
+const RELAY_USER_AGENT = 'Mozilla/5.0 (compatible; NocturneClient/1.0)';
 
 async function safeFetchRelay(
   initialUrl: string,
@@ -225,6 +236,8 @@ async function safeFetchRelay(
   maxRedirects = 3
 ): Promise<Response> {
   let currentUrl = initialUrl;
+  let currentMethod = (init.method || 'GET').toUpperCase();
+  let currentBody = init.body;
   const baseHeaders = new Headers(init.headers);
   if (!baseHeaders.has('User-Agent')) {
     baseHeaders.set('User-Agent', RELAY_USER_AGENT);
@@ -238,6 +251,8 @@ async function safeFetchRelay(
 
     const res = await fetch(currentUrl, {
       ...init,
+      method: currentMethod,
+      body: currentMethod === 'GET' || currentMethod === 'HEAD' ? undefined : currentBody,
       headers: baseHeaders,
       redirect: 'manual',
     });
@@ -254,6 +269,12 @@ async function safeFetchRelay(
       const nextHost = new URL(nextUrl).host.toLowerCase();
       if (prevHost !== nextHost) {
         baseHeaders.delete('Authorization');
+      }
+      // 303 重定向按规范切换为 GET（307/308 与多数 301/302 保留原方法与请求体）
+      if (res.status === 303 && currentMethod !== 'GET' && currentMethod !== 'HEAD') {
+        currentMethod = 'GET';
+        currentBody = undefined;
+        baseHeaders.delete('Content-Type');
       }
       currentUrl = nextUrl;
       continue;
@@ -527,9 +548,16 @@ function buildCandidateBaseUrls(baseUrl: string, hasExplicitPath: boolean): stri
   const clean = baseUrl.replace(/\/+$/, '');
   const list: string[] = [];
   const add = (u: string) => {
-    const normalized = u.replace(/\/+$/, '').replace(/\/v1\/v1$/i, '/v1');
+    const normalized = u.replace(/\/+$/, '').replace(/(\/v1){2,}$/i, '/v1');
     if (normalized && !list.includes(normalized)) list.push(normalized);
   };
+
+  let origin = '';
+  try {
+    origin = new URL(clean).origin;
+  } catch {
+    origin = '';
+  }
 
   if (!hasExplicitPath) {
     // 用户只填了根域名时，优先探测最常见的 /v1，再依次兼容常见中转站子路径
@@ -538,15 +566,27 @@ function buildCandidateBaseUrls(baseUrl: string, hasExplicitPath: boolean): stri
     add(`${clean}/api/v1`);
     add(`${clean}/openai/v1`);
     add(`${clean}/v1beta/openai`);
-  } else if (/\/v\d+(?:beta)?(?:\/openai)?$/i.test(clean) || /\/openai$/i.test(clean)) {
+    add(`${clean}/compatible-mode/v1`);
+  } else if (/\/v1beta$/i.test(clean)) {
+    add(`${clean}/openai`);
     add(clean);
-    // 如果用户多写了 /v1，也兜底尝试去掉 /v1
+  } else if (/\/openai$/i.test(clean)) {
+    add(`${clean}/v1`);
+    add(clean);
+  } else if (/\/v\d+(?:beta)?(?:\/openai)?$/i.test(clean)) {
+    add(clean);
+    // 如果用户多写了 /v1，也兜底尝试去掉 /v1 或切换 /api/v1、/openai/v1
     if (/\/v1$/i.test(clean)) {
       add(clean.replace(/\/v1$/i, ''));
+      if (origin && clean === `${origin}/v1`) {
+        add(`${origin}/api/v1`);
+        add(`${origin}/openai/v1`);
+      }
     }
   } else {
     add(clean);
     add(`${clean}/v1`);
+    add(`${clean}/openai/v1`);
   }
   return list;
 }
@@ -1379,9 +1419,261 @@ app.post('/api/custom-proxy/tts', async (req, res) => {
   }
 });
 
+// ==================== 内置美化图床 API（严格校验、防穿越、禁 SVG） ====================
+const IMAGE_BED_DIR = path.resolve(process.cwd(), 'data', 'image-bed');
+const IMAGE_BED_MANIFEST_PATH = path.resolve(IMAGE_BED_DIR, 'manifest.json');
+const IMAGE_BED_MAX_BYTES = 5 * 1024 * 1024;
+const IMAGE_BED_MAX_FILES = 100;
+const IMAGE_BED_ALLOWED_TAGS = new Set(['头像框', '背景', '输入框角饰', '卡片贴纸', '其他']);
+const IMAGE_BED_MIME_TO_EXT: Record<string, string> = {
+  'image/png': '.png',
+  'image/jpeg': '.jpg',
+  'image/webp': '.webp',
+  'image/gif': '.gif',
+};
+const IMAGE_BED_EXT_TO_MIME: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+};
+const IMAGE_BED_SAFE_FILENAME_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(png|jpg|webp|gif)$/;
+const IMAGE_BED_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+interface HostedImageRecord {
+  id: string;
+  filename: string;
+  title: string;
+  tag: string;
+  mimeType: string;
+  sizeBytes: number;
+  createdAt: string;
+}
+
+function ensureImageBedStorage(): void {
+  if (!fs.existsSync(IMAGE_BED_DIR)) {
+    fs.mkdirSync(IMAGE_BED_DIR, { recursive: true });
+  }
+}
+
+function resolveInsideImageBed(filename: string): string | null {
+  const resolved = path.resolve(IMAGE_BED_DIR, filename);
+  if (!resolved.startsWith(IMAGE_BED_DIR + path.sep)) return null;
+  return resolved;
+}
+
+function readImageBedManifest(): HostedImageRecord[] {
+  ensureImageBedStorage();
+  if (!fs.existsSync(IMAGE_BED_MANIFEST_PATH)) return [];
+  try {
+    const raw = fs.readFileSync(IMAGE_BED_MANIFEST_PATH, 'utf-8');
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is HostedImageRecord =>
+        Boolean(item) &&
+        typeof item === 'object' &&
+        typeof item.id === 'string' &&
+        IMAGE_BED_UUID_RE.test(item.id) &&
+        typeof item.filename === 'string' &&
+        IMAGE_BED_SAFE_FILENAME_RE.test(item.filename)
+    );
+  } catch {
+    return [];
+  }
+}
+
+function writeImageBedManifest(records: HostedImageRecord[]): void {
+  ensureImageBedStorage();
+  const tmpPath = path.resolve(IMAGE_BED_DIR, `.manifest.${crypto.randomUUID()}.tmp`);
+  if (!tmpPath.startsWith(IMAGE_BED_DIR + path.sep)) {
+    throw new Error('Invalid manifest path');
+  }
+  fs.writeFileSync(tmpPath, JSON.stringify(records, null, 2), 'utf-8');
+  fs.renameSync(tmpPath, IMAGE_BED_MANIFEST_PATH);
+}
+
+function detectImageMagicMime(buf: Buffer): string | null {
+  if (buf.length < 12) return null;
+  if (
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a
+  ) {
+    return 'image/png';
+  }
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return 'image/jpeg';
+  }
+  if (
+    buf[0] === 0x47 &&
+    buf[1] === 0x49 &&
+    buf[2] === 0x46 &&
+    buf[3] === 0x38 &&
+    (buf[4] === 0x37 || buf[4] === 0x39) &&
+    buf[5] === 0x61
+  ) {
+    return 'image/gif';
+  }
+  if (
+    buf.toString('ascii', 0, 4) === 'RIFF' &&
+    buf.toString('ascii', 8, 12) === 'WEBP'
+  ) {
+    return 'image/webp';
+  }
+  return null;
+}
+
+function formatImageBedRecord(r: HostedImageRecord) {
+  return {
+    id: r.id,
+    title: r.title,
+    url: `/api/image-bed/files/${r.filename}`,
+    tag: IMAGE_BED_ALLOWED_TAGS.has(r.tag) ? r.tag : '其他',
+    source: 'upload' as const,
+    mimeType: r.mimeType,
+    sizeBytes: r.sizeBytes,
+    createdAt: r.createdAt,
+  };
+}
+
+app.get('/api/image-bed', (_req, res) => {
+  try {
+    const records = readImageBedManifest().filter((r) => {
+      const fp = resolveInsideImageBed(r.filename);
+      return Boolean(fp && fs.existsSync(fp));
+    });
+    res.json({ items: records.map(formatImageBedRecord) });
+  } catch {
+    res.status(500).json({ error: '读取图床列表失败。' });
+  }
+});
+
+app.post('/api/image-bed/upload', imageBedUploadJsonParser, (req, res) => {
+  try {
+    const body = req.body as { dataUrl?: unknown; title?: unknown; tag?: unknown } | undefined;
+    const rawDataUrl = typeof body?.dataUrl === 'string' ? body.dataUrl.trim() : '';
+    const match = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=]+)$/.exec(rawDataUrl);
+    if (!match) {
+      res.status(400).json({
+        error: '仅支持上传 PNG、JPG、WebP 或 GIF 格式图片（为保障安全不支持 SVG）。',
+      });
+      return;
+    }
+
+    const claimedMime = match[1];
+    const base64Payload = match[2];
+    const buffer = Buffer.from(base64Payload, 'base64');
+    if (buffer.length === 0 || buffer.length > IMAGE_BED_MAX_BYTES) {
+      res.status(400).json({ error: '图片大小需在 5 MB 以内。' });
+      return;
+    }
+
+    const detectedMime = detectImageMagicMime(buffer);
+    if (!detectedMime || detectedMime !== claimedMime) {
+      res.status(400).json({ error: '文件内容与图片格式不匹配，已拒绝上传。' });
+      return;
+    }
+
+    const existing = readImageBedManifest();
+    if (existing.length >= IMAGE_BED_MAX_FILES) {
+      res.status(400).json({ error: `图床已达上限（${IMAGE_BED_MAX_FILES} 张），请先删除不用的图片。` });
+      return;
+    }
+
+    const ext = IMAGE_BED_MIME_TO_EXT[detectedMime];
+    const id = crypto.randomUUID();
+    const filename = `${id}${ext}`;
+    const filePath = resolveInsideImageBed(filename);
+    if (!filePath) {
+      res.status(400).json({ error: '文件路径校验失败。' });
+      return;
+    }
+
+    ensureImageBedStorage();
+    fs.writeFileSync(filePath, buffer);
+
+    const rawTitle = typeof body?.title === 'string' ? body.title.trim() : '';
+    const cleanTitle = rawTitle.replace(/[\r\n\t<>]/g, '').slice(0, 60) || '未命名美化素材';
+    const rawTag = typeof body?.tag === 'string' ? body.tag.trim() : '';
+    const cleanTag = IMAGE_BED_ALLOWED_TAGS.has(rawTag) ? rawTag : '头像框';
+
+    const record: HostedImageRecord = {
+      id,
+      filename,
+      title: cleanTitle,
+      tag: cleanTag,
+      mimeType: detectedMime,
+      sizeBytes: buffer.length,
+      createdAt: new Date().toISOString(),
+    };
+
+    writeImageBedManifest([record, ...existing]);
+    res.status(201).json({ item: formatImageBedRecord(record) });
+  } catch {
+    res.status(500).json({ error: '上传图片失败，请稍后重试。' });
+  }
+});
+
+app.get('/api/image-bed/files/:filename', (req, res) => {
+  const filename = String(req.params.filename || '');
+  if (!IMAGE_BED_SAFE_FILENAME_RE.test(filename)) {
+    res.status(400).json({ error: '无效的图片文件名。' });
+    return;
+  }
+  const filePath = resolveInsideImageBed(filename);
+  if (!filePath || !fs.existsSync(filePath)) {
+    res.status(404).json({ error: '图片不存在或已被移除。' });
+    return;
+  }
+  const ext = path.extname(filename).toLowerCase();
+  const mimeType = IMAGE_BED_EXT_TO_MIME[ext];
+  if (!mimeType) {
+    res.status(400).json({ error: '不支持的图片格式。' });
+    return;
+  }
+  res.setHeader('Content-Type', mimeType);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Disposition', 'inline');
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  res.sendFile(filePath);
+});
+
+app.delete('/api/image-bed/:id', (req, res) => {
+  const id = String(req.params.id || '');
+  if (!IMAGE_BED_UUID_RE.test(id)) {
+    res.status(400).json({ error: '无效的图片 ID。' });
+    return;
+  }
+  try {
+    const existing = readImageBedManifest();
+    const target = existing.find((r) => r.id === id);
+    if (!target) {
+      res.status(404).json({ error: '未找到该图片记录。' });
+      return;
+    }
+    const filePath = resolveInsideImageBed(target.filename);
+    if (filePath && fs.existsSync(filePath)) {
+      fs.unlinkSync(filePath);
+    }
+    writeImageBedManifest(existing.filter((r) => r.id !== id));
+    res.json({ ok: true });
+  } catch {
+    res.status(500).json({ error: '删除图片失败，请稍后重试。' });
+  }
+});
+
 // 未匹配的 /api/* 路由统一返回 JSON 404，避免落入前端 SPA HTML 回退
-app.all('/api/*', (_req, res) => {
-  res.status(404).json({ error: '未找到对应的服务端 API 路由，请检查接口路径。' });
+app.all('/api/*', (req, res) => {
+  res.status(404).json({
+    code: 'APP_ROUTE_NOT_FOUND',
+    error: `未找到对应的服务端 API 路由（${req.method} ${req.path}），请检查接口路径或刷新页面。`,
+  });
 });
 
 async function startServer() {

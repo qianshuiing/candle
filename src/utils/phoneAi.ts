@@ -9,6 +9,12 @@ import type {
   PhoneMomentPost,
   WorldbookEntry,
 } from '../types/nocturne';
+import {
+  buildApiUrl,
+  readApiErrorMessage,
+  sanitizeAuthToken,
+  sanitizeRelayBaseUrl,
+} from './apiClient';
 import { resolvePurposeBinding } from './memorySummary';
 import { formatPhoneActionSummary } from './phoneSync';
 import { generateId } from './storage';
@@ -27,14 +33,14 @@ async function callAiNonStream(params: {
   const isCustom = activeEp?.providerType === 'openai-compatible';
   const endpointPath = isCustom ? '/api/custom-proxy/chat' : '/api/chat';
 
-  const res = await fetch(endpointPath, {
+  const res = await fetch(buildApiUrl(endpointPath), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(
       isCustom
         ? {
-            baseUrl: activeEp.baseUrl.trim(),
-            authToken: activeEp.authToken.trim(),
+            baseUrl: sanitizeRelayBaseUrl(activeEp.baseUrl),
+            authToken: sanitizeAuthToken(activeEp.authToken),
             modelId:
               activeModel.trim() ||
               activeEp.favoriteModels[0] ||
@@ -58,8 +64,8 @@ async function callAiNonStream(params: {
   });
 
   if (!res.ok) {
-    const err = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new Error(err.error || `AI 请求失败（${res.status}）`);
+    const errMsg = await readApiErrorMessage(res, `AI 请求失败（${res.status}）`, endpointPath);
+    throw new Error(errMsg);
   }
   const data = (await res.json()) as { text?: string };
   return (data.text || '').trim();

@@ -8,7 +8,8 @@ export type SettingsTab =
   | 'presets'
   | 'regex'
   | 'database'
-  | 'styles';
+  | 'styles'
+  | 'imagebed';
 
 export type ThemeMode = 'dark' | 'light';
 
@@ -391,6 +392,19 @@ export interface GalleryItem {
   createdAt: string;
 }
 
+export type ImageBedTag = '头像框' | '背景' | '输入框角饰' | '卡片贴纸' | '其他';
+
+export interface ImageBedItem {
+  id: string;
+  title: string;
+  url: string;
+  tag: ImageBedTag;
+  source: 'upload' | 'external';
+  mimeType?: string;
+  sizeBytes?: number;
+  createdAt: string;
+}
+
 export interface VoiceProfile {
   id: string;
   name: string;
@@ -513,6 +527,7 @@ export interface NocturneDatabase {
   activeImagePresetId: string;
   galleryAlbums: GalleryAlbum[];
   galleryItems: GalleryItem[];
+  imageBedItems?: ImageBedItem[];
   voiceProfiles: VoiceProfile[];
   activeVoiceProfileId: string;
   readAloudFullText: boolean;

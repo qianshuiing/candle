@@ -9,7 +9,7 @@ import type { GlobalCssScheme, GlobalStyleConfig } from '../types/nocturne';
 
 export const HALLOWEEN_SCHEME_ID = 'gcss-halloween-witch-cute';
 export const HALLOWEEN_SCHEME_NAME = '星夜巫踪 · 幻梦万圣';
-export const HALLOWEEN_CSS_MARKER = 'halloween-v5-pure-css-mobile-frames';
+export const HALLOWEEN_CSS_MARKER = 'halloween-v6-responsive-img-frames';
 
 export const HALLOWEEN_ASSETS = {
   chatBg: halloweenChatBg,
@@ -388,28 +388,19 @@ export function buildHalloweenGlobalCss(): string {
   z-index: 1;
 }
 
-/* 纯 CSS 幻梦南瓜月灯徽纹：手机与桌面全端自适应，不再依赖贴图 */
+/* 透明底可爱南瓜贴纸：手机与桌面全端等比自适应呈现 */
 .nocturne-feature-card::after {
   content: "";
   position: absolute;
-  right: 12px;
+  right: 10px;
   top: 50%;
-  width: 56px;
-  height: 54px;
+  width: 66px;
+  height: 66px;
   z-index: 0;
-  border-radius: 48% 48% 44% 44%;
   transform: translateY(-50%) rotate(6deg);
-  background:
-    radial-gradient(ellipse 5px 9px at 50% 6%, #6e4ca8 0%, #3d2464 78%, transparent 84%),
-    radial-gradient(circle 12px at 50% 52%, rgba(255, 232, 168, 0.78) 0%, transparent 72%),
-    repeating-linear-gradient(90deg, rgba(226, 134, 48, 0.36) 0px, rgba(255, 198, 114, 0.42) 10px, rgba(162, 82, 34, 0.28) 14px),
-    radial-gradient(circle at 38% 36%, #ffe8b8 0%, #f5b462 46%, #c67238 86%, #7d3e62 100%);
-  border: 1.5px solid rgba(252, 224, 162, 0.72);
-  box-shadow:
-    inset 0 2px 6px rgba(255, 248, 224, 0.65),
-    0 8px 18px -6px rgba(102, 56, 138, 0.34),
-    0 0 14px -4px rgba(248, 194, 108, 0.45);
-  opacity: 0.44;
+  background: url("${halloweenPumpkin}") center / contain no-repeat;
+  filter: drop-shadow(0 8px 14px rgba(72, 42, 128, 0.28));
+  opacity: 0.6;
   pointer-events: none;
   transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease;
 }
@@ -639,41 +630,31 @@ input[type="checkbox"]:checked::before {
     inset 0 -3px 10px -6px rgba(138, 106, 204, 0.24) !important;
 }
 
-/* 左侧：纯 CSS 银紫几何蛛网弯月徽角 */
+/* 左侧：透明底蛛网蝴蝶原画角饰 */
 #nocturne_input_box::before {
   content: "";
   position: absolute;
-  top: -10px;
-  left: -4px;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background:
-    radial-gradient(circle 6px at 62% 38%, rgba(56, 36, 98, 0.95) 0%, rgba(56, 36, 98, 0.95) 68%, transparent 74%),
-    radial-gradient(circle 7.5px at 46% 52%, #fff2c8 0%, #f0c272 68%, transparent 74%),
-    repeating-conic-gradient(from 0deg at 50% 50%, rgba(212, 196, 255, 0.42) 0deg 3deg, transparent 3deg 45deg),
-    radial-gradient(circle at 50% 50%, rgba(54, 34, 96, 0.9) 0%, rgba(36, 22, 68, 0.92) 100%);
-  border: 1.5px solid rgba(248, 216, 146, 0.85);
-  box-shadow:
-    0 4px 10px -2px rgba(54, 32, 98, 0.42),
-    0 0 10px -2px rgba(248, 212, 138, 0.45);
+  top: -20px;
+  left: -10px;
+  width: 56px;
+  height: 56px;
+  background: url("${halloweenWebButterfly}") center / contain no-repeat;
+  filter: drop-shadow(0 5px 10px rgba(54, 32, 98, 0.38));
   pointer-events: none;
   z-index: 4;
   transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* 右侧：纯 CSS 垂丝星珠吊坠 */
+/* 右侧：透明底吐丝小蜘蛛原画角饰 */
 #nocturne_input_box::after {
   content: "";
   position: absolute;
-  top: -10px;
-  right: -4px;
-  width: 24px;
-  height: 30px;
-  background:
-    radial-gradient(circle 6px at 50% 72%, #fff8e2 0%, #d2b2ff 54%, #6a44b8 92%, transparent 98%),
-    linear-gradient(180deg, rgba(248, 216, 148, 0.95) 0%, rgba(164, 134, 224, 0.88) 70%, transparent 72%) 50% 0 / 1.5px 100% no-repeat;
-  filter: drop-shadow(0 4px 8px rgba(64, 38, 108, 0.38));
+  top: -18px;
+  right: -8px;
+  width: 48px;
+  height: 52px;
+  background: url("${halloweenWebSpider}") center / contain no-repeat;
+  filter: drop-shadow(0 5px 10px rgba(54, 32, 98, 0.38));
   pointer-events: none;
   z-index: 4;
   transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
@@ -745,17 +726,17 @@ input[type="checkbox"]:checked::before {
   }
   .nocturne-feature-card::after {
     right: 8px;
-    width: 44px;
-    height: 42px;
-    opacity: 0.36;
+    width: 46px;
+    height: 46px;
+    opacity: 0.48;
   }
   #nocturne_input_container {
     padding-left: 12px !important;
     padding-right: 12px !important;
-    padding-top: 14px !important;
+    padding-top: 18px !important;
   }
   #nocturne_input_box {
-    margin-top: 2px !important;
+    margin-top: 4px !important;
     padding-left: 12px !important;
     padding-right: 12px !important;
     border-radius: 22px !important;
@@ -766,31 +747,31 @@ input[type="checkbox"]:checked::before {
       inset 0 2px 0 #ffffff !important;
   }
   #nocturne_input_box::before {
-    top: -10px;
-    left: -3px;
-    width: 22px;
-    height: 22px;
+    top: -15px;
+    left: -5px;
+    width: 36px;
+    height: 36px;
   }
   #nocturne_input_box::after {
-    top: -9px;
-    right: -3px;
-    width: 20px;
-    height: 26px;
+    top: -14px;
+    right: -4px;
+    width: 32px;
+    height: 36px;
   }
 }
 
 @media (min-width: 640px) {
   #nocturne_input_box::before {
-    top: -14px;
-    left: -8px;
-    width: 34px;
-    height: 34px;
+    top: -22px;
+    left: -12px;
+    width: 60px;
+    height: 60px;
   }
   #nocturne_input_box::after {
-    top: -14px;
-    right: -8px;
-    width: 28px;
-    height: 38px;
+    top: -20px;
+    right: -10px;
+    width: 52px;
+    height: 56px;
   }
 }
 

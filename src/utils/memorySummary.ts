@@ -1,4 +1,10 @@
 import type { ApiEndpointProfile, ChatMessage, ModelConfig } from '../types/nocturne';
+import {
+  buildApiUrl,
+  readApiErrorMessage,
+  sanitizeAuthToken,
+  sanitizeRelayBaseUrl,
+} from './apiClient';
 import { splitThinkTags } from './context';
 
 export interface ResolvedApiBinding {
@@ -42,8 +48,8 @@ async function callSummaryApi(params: {
 
   const body = isCustom
     ? {
-        baseUrl: endpoint.baseUrl.trim(),
-        authToken: endpoint.authToken.trim(),
+        baseUrl: sanitizeRelayBaseUrl(endpoint.baseUrl),
+        authToken: sanitizeAuthToken(endpoint.authToken),
         modelId: modelId.trim() || endpoint.favoriteModels[0] || endpoint.models[0] || '',
         stream: false,
         systemInstruction,
@@ -60,15 +66,19 @@ async function callSummaryApi(params: {
         messages: [{ role: 'user' as const, content: userContent }],
       };
 
-  const res = await fetch(url, {
+  const res = await fetch(buildApiUrl(url), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
 
+  if (!res.ok) {
+    const errMsg = await readApiErrorMessage(res, `记忆总结接口返回错误（${res.status}）`, url);
+    throw new Error(errMsg);
+  }
   const data = (await res.json().catch(() => ({}))) as { text?: string; error?: string };
-  if (!res.ok || data.error) {
-    throw new Error(data.error || `记忆总结接口返回错误（${res.status}）`);
+  if (data.error) {
+    throw new Error(data.error);
   }
   const { body: cleanBody } = splitThinkTags(data.text || '');
   const result = cleanBody.trim();
