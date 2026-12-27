@@ -12,7 +12,7 @@ import type { GlobalCssScheme, GlobalStyleConfig } from '../types/nocturne';
 
 export const CHRISTMAS_SCHEME_ID = 'gcss-christmas-snow-cute';
 export const CHRISTMAS_SCHEME_NAME = '圣诞星雪 · 淡紫唯美';
-export const CHRISTMAS_CSS_MARKER = 'xmas-v7-pastel-lavender-mobile';
+export const CHRISTMAS_CSS_MARKER = 'xmas-v8-pastel-lavender-mobile-cards';
 
 export const CHRISTMAS_ASSETS = {
   chatBg: xmasChatBg,
@@ -652,41 +652,89 @@ input[type="checkbox"]:checked::before {
 }
 
 @media (max-width: 639px) {
+  #nocturne_app_header::before {
+    display: none !important;
+  }
   .nocturne-tab-group {
     max-width: 100%;
-    padding: 8px 7px !important;
-    column-gap: 6px !important;
-    row-gap: 10px !important;
+    padding: 8px !important;
+    gap: 8px !important;
     border-radius: 18px !important;
+    border-style: solid !important;
+    border-color: rgba(176, 148, 222, 0.56) !important;
+    box-shadow:
+      0 8px 20px -12px rgba(102, 72, 152, 0.24),
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.96) !important;
   }
   .nocturne-tab-btn {
-    padding: 6px 8px !important;
-    font-size: 11px !important;
+    min-height: 44px;
+    padding: 8px 10px !important;
+    font-size: 12px !important;
     line-height: 1.25 !important;
     white-space: normal !important;
     text-align: center !important;
     justify-content: center !important;
-    border-radius: 13px !important;
+    border-radius: 14px !important;
+    background: linear-gradient(180deg, rgba(255, 253, 255, 0.96) 0%, rgba(244, 237, 255, 0.92) 100%) !important;
+    border: 1.5px solid rgba(182, 156, 226, 0.58) !important;
+    color: #462e6e !important;
+    box-shadow:
+      0 4px 10px -6px rgba(102, 72, 152, 0.22),
+      inset 0 1.5px 0 #ffffff !important;
   }
-  .nocturne-tab-btn:not(:last-child)::after {
+  .nocturne-tab-btn span,
+  .nocturne-tab-btn svg {
+    color: #462e6e !important;
+  }
+  .nocturne-tab-btn-active {
+    background: linear-gradient(145deg, #9f7bd6 0%, #7d58b8 100%) !important;
+    border-color: rgba(246, 224, 174, 0.9) !important;
+    color: #fffdff !important;
+    box-shadow:
+      0 8px 18px -8px rgba(124, 90, 182, 0.48),
+      0 0 0 2px rgba(226, 206, 248, 0.65),
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.48) !important;
+    transform: none !important;
+  }
+  .nocturne-tab-btn-active span,
+  .nocturne-tab-btn-active svg {
+    color: #fffdff !important;
+  }
+  .nocturne-tab-btn::before,
+  .nocturne-tab-btn::after {
     display: none !important;
   }
+  .nocturne-feature-card {
+    border-radius: 18px !important;
+    border-top: 3px solid rgba(154, 118, 214, 0.72) !important;
+    background: linear-gradient(160deg, rgba(254, 252, 255, 0.96) 0%, rgba(245, 238, 255, 0.92) 100%) !important;
+    box-shadow:
+      0 10px 22px -14px rgba(102, 72, 152, 0.24),
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.96) !important;
+  }
   .nocturne-feature-card::after {
-    width: 50px !important;
-    height: 54px !important;
-    right: 8px !important;
-    top: 50% !important;
-    opacity: 0.26 !important;
+    display: none !important;
   }
   #nocturne_input_container {
     padding-left: 10px !important;
     padding-right: 10px !important;
-    padding-top: 16px !important;
+    padding-top: 12px !important;
   }
   #nocturne_input_box {
-    padding-left: 8px !important;
-    padding-right: 8px !important;
+    margin-top: 0 !important;
+    padding-left: 10px !important;
+    padding-right: 10px !important;
     border-radius: 22px !important;
+    border: 1.5px solid rgba(164, 132, 214, 0.72) !important;
+    box-shadow:
+      0 12px 26px -12px rgba(102, 72, 152, 0.32),
+      0 0 0 3px rgba(232, 220, 252, 0.62),
+      0 0 0 4.5px rgba(226, 206, 168, 0.4),
+      inset 0 2px 0 #ffffff !important;
+  }
+  #nocturne_input_box::before,
+  #nocturne_input_box::after {
+    display: none !important;
   }
 }
 

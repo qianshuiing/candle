@@ -367,11 +367,11 @@ export function ChatPluginsTray({
 
         {/* ==================== 微信/QQ 风格图标宫格 ==================== */}
         {tab === 'hub' && (
-          <div className="grid grid-cols-3 sm:grid-cols-6 gap-y-4 gap-x-2 max-w-[580px] mx-auto">
+          <div className="grid grid-cols-3 sm:grid-cols-6 gap-y-3.5 gap-x-2 max-w-[580px] mx-auto px-0.5">
             <button
               type="button"
               onClick={() => setTab('commands')}
-              className="flex flex-col items-center gap-1.5 group cursor-pointer"
+              className="flex flex-col items-center gap-1.5 group cursor-pointer touch-manipulation"
             >
               <span
                 className="w-14 h-14 rounded-2xl border flex items-center justify-center transition-transform duration-150 group-hover:-translate-y-0.5 group-active:scale-95"

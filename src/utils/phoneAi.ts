@@ -33,9 +33,13 @@ async function callAiNonStream(params: {
     body: JSON.stringify(
       isCustom
         ? {
-            baseUrl: activeEp.baseUrl,
-            authToken: activeEp.authToken,
-            modelId: activeModel,
+            baseUrl: activeEp.baseUrl.trim(),
+            authToken: activeEp.authToken.trim(),
+            modelId:
+              activeModel.trim() ||
+              activeEp.favoriteModels[0] ||
+              activeEp.models[0] ||
+              '',
             stream: false,
             systemInstruction,
             messages: [{ role: 'user', content: userPrompt }],

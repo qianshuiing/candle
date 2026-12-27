@@ -42,9 +42,9 @@ async function callSummaryApi(params: {
 
   const body = isCustom
     ? {
-        baseUrl: endpoint.baseUrl,
-        authToken: endpoint.authToken,
-        modelId: modelId || endpoint.favoriteModels[0] || endpoint.models[0] || '',
+        baseUrl: endpoint.baseUrl.trim(),
+        authToken: endpoint.authToken.trim(),
+        modelId: modelId.trim() || endpoint.favoriteModels[0] || endpoint.models[0] || '',
         stream: false,
         systemInstruction,
         messages: [{ role: 'user' as const, content: userContent }],

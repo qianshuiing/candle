@@ -166,10 +166,14 @@ function normalizeAndValidateBaseUrl(raw: unknown): { ok: true; url: string; has
   let pathname = parsed.pathname.replace(/\/{2,}/g, '/').replace(/\/+$/, '');
   pathname = pathname
     .replace(/\/chat\/completions$/i, '')
+    .replace(/\/completions$/i, '')
+    .replace(/\/responses$/i, '')
+    .replace(/\/messages$/i, '')
     .replace(/\/images\/generations$/i, '')
+    .replace(/\/images\/edits$/i, '')
     .replace(/\/audio\/speech$/i, '')
     .replace(/\/models$/i, '')
-    .replace(/\/v1\/v1$/i, '/v1')
+    .replace(/(\/v1){2,}$/i, '/v1')
     .replace(/\/+$/, '');
   parsed.pathname = pathname || '';
 
@@ -243,6 +247,7 @@ async function safeFetchRelay(
       if (!loc || hop === maxRedirects) {
         return res;
       }
+      await res.body?.cancel().catch(() => {});
       const nextUrl = new URL(loc, currentUrl).toString();
       // 跨主机重定向时不泄露 Authorization 头
       const prevHost = new URL(currentUrl).host.toLowerCase();
@@ -520,26 +525,72 @@ app.post('/api/chat', async (req, res) => {
 
 function buildCandidateBaseUrls(baseUrl: string, hasExplicitPath: boolean): string[] {
   const clean = baseUrl.replace(/\/+$/, '');
-  const list = [clean];
-  // 中转站最常见的漏写 /v1 或多写 /v1 情况自动兼容探测
+  const list: string[] = [];
+  const add = (u: string) => {
+    const normalized = u.replace(/\/+$/, '').replace(/\/v1\/v1$/i, '/v1');
+    if (normalized && !list.includes(normalized)) list.push(normalized);
+  };
+
   if (!hasExplicitPath) {
-    list.unshift(`${clean}/v1`);
-  } else if (!/\/v\d+(?:beta)?(?:\/openai)?$/i.test(clean) && !clean.endsWith('/openai')) {
-    list.push(`${clean}/v1`);
+    // 用户只填了根域名时，优先探测最常见的 /v1，再依次兼容常见中转站子路径
+    add(`${clean}/v1`);
+    add(clean);
+    add(`${clean}/api/v1`);
+    add(`${clean}/openai/v1`);
+    add(`${clean}/v1beta/openai`);
+  } else if (/\/v\d+(?:beta)?(?:\/openai)?$/i.test(clean) || /\/openai$/i.test(clean)) {
+    add(clean);
+    // 如果用户多写了 /v1，也兜底尝试去掉 /v1
+    if (/\/v1$/i.test(clean)) {
+      add(clean.replace(/\/v1$/i, ''));
+    }
+  } else {
+    add(clean);
+    add(`${clean}/v1`);
   }
-  return Array.from(new Set(list));
+  return list;
+}
+
+function joinEndpointUrl(baseUrl: string, suffix: string): string {
+  const cleanBase = baseUrl.replace(/\/+$/, '').replace(/(\/v1){2,}$/i, '/v1');
+  const cleanSuffix = suffix.replace(/^\/+/, '');
+  return `${cleanBase}/${cleanSuffix}`;
 }
 
 function buildModelsUrl(baseUrl: string): string {
-  return `${baseUrl.replace(/\/+$/, '')}/models`;
+  return joinEndpointUrl(baseUrl, 'models');
 }
 
 function buildChatCompletionsUrl(baseUrl: string): string {
-  return `${baseUrl.replace(/\/+$/, '')}/chat/completions`;
+  return joinEndpointUrl(baseUrl, 'chat/completions');
 }
 
-function buildFriendlyStatusHint(status: number, bodyText: string): string {
+function buildImageGenerationsUrl(baseUrl: string): string {
+  return joinEndpointUrl(baseUrl, 'images/generations');
+}
+
+function buildAudioSpeechUrl(baseUrl: string): string {
+  return joinEndpointUrl(baseUrl, 'audio/speech');
+}
+
+function isModelNotFoundError(bodyText: string): boolean {
   const lower = bodyText.toLowerCase();
+  return (
+    lower.includes('model_not_found') ||
+    lower.includes('does not exist') ||
+    lower.includes('no available channel') ||
+    lower.includes('model not found') ||
+    lower.includes('unknown model') ||
+    lower.includes('invalid model') ||
+    bodyText.includes('无可用渠道') ||
+    bodyText.includes('模型不存在') ||
+    bodyText.includes('当前分组下无')
+  );
+}
+
+function buildFriendlyStatusHint(status: number, bodyText: string, targetUrl?: string, modelId?: string): string {
+  const lower = bodyText.toLowerCase();
+  const snippet = bodyText.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140);
   if (lower.includes('cloudflare') || lower.includes('cf-chl') || lower.includes('just a moment')) {
     return '中转站开启了 Cloudflare 人机验证/防火墙，拦截了服务器请求，请尝试更换直连 API 地址或关闭该线路的盾。';
   }
@@ -547,10 +598,14 @@ function buildFriendlyStatusHint(status: number, bodyText: string): string {
     return '令牌无效或未授权（401），请确认密钥是否复制完整（无需手动加 Bearer）。';
   }
   if (status === 403) {
-    return '访问被拒绝（403），可能是密钥无权限、IP 受限或中转站防火墙拦截。';
+    return `访问被拒绝（403），可能是密钥无权限、IP 受限或防火墙拦截${snippet ? `：${snippet}` : ''}。`;
   }
   if (status === 404) {
-    return '未找到对应接口（404），请确认中转站地址末尾是否需要加上 /v1。';
+    if (isModelNotFoundError(bodyText)) {
+      return `中转站已连通，但未找到模型${modelId ? `「${modelId}」` : ''}或当前令牌无该模型分组权限（404）${snippet ? `：${snippet}` : ''}。`;
+    }
+    const urlPart = targetUrl ? `（已请求 ${targetUrl}）` : '';
+    return `接口路径返回 404${urlPart}${snippet ? `：${snippet}` : ''}。请核对中转站提供的完整 OpenAI 兼容地址（通常以 /v1 结尾）。`;
   }
   if (status === 429) {
     return '中转站提示额度不足或请求过于频繁（429），请稍后再试或检查账户余额。';
@@ -558,11 +613,10 @@ function buildFriendlyStatusHint(status: number, bodyText: string): string {
   if (status >= 500) {
     return `中转站服务端异常（${status}），请稍后重试或联系站点管理员。`;
   }
-  const snippet = bodyText.replace(/\s+/g, ' ').trim().slice(0, 140);
   return snippet ? `连接返回状态码 ${status}：${snippet}` : `连接返回状态码 ${status}，请检查接口地址或访问令牌。`;
 }
 
-// 自定义 OpenAI 兼容地址：测试连通性并拉取可选模型清单（兼容省略 /v1、未开放 /models 等中转站）
+// 自定义 OpenAI 兼容地址：测试连通性并拉取可选模型清单（兼容省略 /v1、子路径与未开放 /models 等中转站）
 app.post('/api/custom-proxy/test', async (req, res) => {
   const body = (req.body ?? {}) as CustomProxyBody;
   const validated = normalizeAndValidateBaseUrl(body.baseUrl);
@@ -577,18 +631,33 @@ app.post('/api/custom-proxy/test', async (req, res) => {
 
   const candidates = buildCandidateBaseUrls(validated.url, validated.hasExplicitPath);
   const startedAt = Date.now();
+  const triedDetails: string[] = [];
   let lastStatus = 0;
   let lastError = '';
-  let sawHtmlTrap = false;
+  let lastUrl = '';
 
   try {
     for (const candidateBase of candidates) {
       const modelsUrl = buildModelsUrl(candidateBase);
-      const upstream = await safeFetchRelay(modelsUrl, {
-        method: 'GET',
-        headers,
-        signal: AbortSignal.timeout(15000),
-      });
+      lastUrl = modelsUrl;
+      let upstream: Response;
+      try {
+        upstream = await safeFetchRelay(modelsUrl, {
+          method: 'GET',
+          headers,
+          signal: AbortSignal.timeout(12000),
+        });
+      } catch (err) {
+        const netMsg = formatRelayNetworkError(err);
+        triedDetails.push(`${modelsUrl} -> 连接异常`);
+        lastError = netMsg;
+        // 域名解析或安全拦截无需继续重试其他路径
+        if (netMsg.includes('无法解析') || netMsg.includes('安全限制')) {
+          res.status(502).json({ ok: false, latencyMs: Date.now() - startedAt, error: netMsg });
+          return;
+        }
+        continue;
+      }
 
       const latencyMs = Date.now() - startedAt;
       const contentType = (upstream.headers.get('content-type') || '').toLowerCase();
@@ -599,18 +668,18 @@ app.post('/api/custom-proxy/test', async (req, res) => {
 
       if (upstream.ok) {
         if (looksLikeHtml) {
-          sawHtmlTrap = true;
+          triedDetails.push(`${modelsUrl} -> 200 HTML网页`);
           lastStatus = upstream.status;
-          lastError = '该地址返回了网页而不是 API 数据，请确认地址末尾是否需要加上 /v1。';
+          lastError = `该地址返回了网页而不是 API 数据（${modelsUrl}），请核对是否漏了 /v1。`;
           continue;
         }
         let parsed: unknown = null;
         try {
           parsed = trimmed ? JSON.parse(trimmed) : {};
         } catch {
-          sawHtmlTrap = true;
+          triedDetails.push(`${modelsUrl} -> 非JSON`);
           lastStatus = upstream.status;
-          lastError = '中转站返回的内容不是标准 JSON，请检查接口地址是否填写正确。';
+          lastError = `中转站返回的内容不是标准 JSON（${modelsUrl}），请检查接口地址是否填写正确。`;
           continue;
         }
         const models = extractModelsFromPayload(parsed);
@@ -630,14 +699,8 @@ app.post('/api/custom-proxy/test', async (req, res) => {
       }
 
       lastStatus = upstream.status;
-      if (looksLikeHtml) {
-        sawHtmlTrap = true;
-        lastError = buildFriendlyStatusHint(upstream.status, rawText);
-        // 404 HTML 页可能是漏了 /v1，继续尝试下一个候选地址
-        if (upstream.status === 404) continue;
-      } else {
-        lastError = buildFriendlyStatusHint(upstream.status, rawText);
-      }
+      triedDetails.push(`${modelsUrl} -> ${upstream.status}`);
+      lastError = buildFriendlyStatusHint(upstream.status, rawText, modelsUrl);
 
       // 401 说明路径通了但密钥错误，直接返回明确提示
       if (upstream.status === 401) {
@@ -645,62 +708,69 @@ app.post('/api/custom-proxy/test', async (req, res) => {
         return;
       }
 
-      // 404/405/501 时先尝试下一个候选 /v1 地址
-      if (upstream.status === 404 || upstream.status === 405 || upstream.status === 501) {
+      // 404 / 405 / 501 / 403 继续尝试下一个候选路径
+      if ([403, 404, 405, 501].includes(upstream.status)) {
         continue;
       }
-
-      // 其他非 HTML 错误（例如 403 禁止拉取模型列表），稍后做轻量 chat 探测
       break;
     }
 
-    // 兜底：部分中转站禁用了 GET /models（返回 403/404/405/501），改用最小空参数探测 POST /chat/completions 是否真实存在
-    if (!sawHtmlTrap && [403, 404, 405, 501].includes(lastStatus)) {
-      for (const candidateBase of candidates) {
-        try {
-          const probeRes = await safeFetchRelay(buildChatCompletionsUrl(candidateBase), {
-            method: 'POST',
-            headers: {
-              ...headers,
-              'Content-Type': 'application/json',
-            },
-            signal: AbortSignal.timeout(10000),
-            body: JSON.stringify({ model: '__ping__', messages: [] }),
+    // 兜底：部分中转站禁用了 GET /models（无论前一个路径是否返回了 HTML 404），直接轻量探测 POST /chat/completions
+    for (const candidateBase of candidates) {
+      const chatUrl = buildChatCompletionsUrl(candidateBase);
+      try {
+        const probeRes = await safeFetchRelay(chatUrl, {
+          method: 'POST',
+          headers: {
+            ...headers,
+            'Content-Type': 'application/json',
+          },
+          signal: AbortSignal.timeout(10000),
+          body: JSON.stringify({ model: '__ping__', messages: [{ role: 'user', content: 'hi' }] }),
+        });
+        const probeType = (probeRes.headers.get('content-type') || '').toLowerCase();
+        const probeText = await probeRes.text().catch(() => '');
+        const isJson = probeType.includes('application/json') || probeText.trim().startsWith('{');
+        if (isJson && probeRes.status === 401) {
+          res.status(401).json({
+            ok: false,
+            latencyMs: Date.now() - startedAt,
+            error: buildFriendlyStatusHint(401, probeText, chatUrl),
           });
-          const probeType = (probeRes.headers.get('content-type') || '').toLowerCase();
-          const probeText = await probeRes.text().catch(() => '');
-          const isJson = probeType.includes('application/json') || probeText.trim().startsWith('{');
-          if (isJson && probeRes.status === 401) {
-            res.status(401).json({
-              ok: false,
-              latencyMs: Date.now() - startedAt,
-              error: buildFriendlyStatusHint(401, probeText),
-            });
-            return;
-          }
-          // 返回 JSON 且状态为 400/404/422/200（说明对话接口确实在线，只是未提供有效模型名）
-          if (isJson && [200, 400, 422].includes(probeRes.status)) {
-            const autoFixedNote =
-              candidateBase !== validated.url ? `，已自动适配为 ${candidateBase}` : '';
-            res.json({
-              ok: true,
-              latencyMs: Date.now() - startedAt,
-              models: [],
-              resolvedBaseUrl: candidateBase,
-              message: `中转站对话接口已连通（未开放模型列表${autoFixedNote}），请在下方手动添加模型名。`,
-            });
-            return;
-          }
-        } catch {
-          // 忽略探测异常，继续回落到原始报错
+          return;
         }
+        // 200/400/422 或返回明确「模型不存在/无可用渠道」的 404 JSON，均说明对话接口真实在线！
+        if (
+          isJson &&
+          ([200, 400, 422].includes(probeRes.status) ||
+            (probeRes.status === 404 && isModelNotFoundError(probeText)))
+        ) {
+          const autoFixedNote =
+            candidateBase !== validated.url ? `，已自动适配为 ${candidateBase}` : '';
+          res.json({
+            ok: true,
+            latencyMs: Date.now() - startedAt,
+            models: [],
+            resolvedBaseUrl: candidateBase,
+            message: `中转站对话接口已连通（未开放模型列表${autoFixedNote}），请在下方手动添加可用模型名。`,
+          });
+          return;
+        }
+        if (probeRes.status === 404) {
+          triedDetails.push(`${chatUrl} -> 404`);
+        }
+      } catch {
+        // 忽略探测异常，继续回落到汇总提示
       }
     }
 
-    res.status(lastStatus || 502).json({
+    const detailSuffix =
+      triedDetails.length > 0 ? `（已尝试：${triedDetails.slice(0, 4).join('；')}）` : '';
+    const baseMsg = lastError || buildFriendlyStatusHint(lastStatus || 404, '', lastUrl);
+    res.status(lastStatus && lastStatus >= 400 && lastStatus < 600 ? lastStatus : 502).json({
       ok: false,
       latencyMs: Date.now() - startedAt,
-      error: lastError || '未能连接该中转站，请检查地址（建议带 /v1）与密钥。',
+      error: `${baseMsg}${lastStatus === 404 ? detailSuffix : ''}`,
     });
   } catch (err) {
     res.status(502).json({
@@ -711,7 +781,7 @@ app.post('/api/custom-proxy/test', async (req, res) => {
   }
 });
 
-// 自定义 OpenAI 兼容地址：安全代理聊天请求（支持思考链分离与非流式 JSON 自动回退）
+// 自定义 OpenAI 兼容地址：安全代理聊天请求（支持 404 自动回退 /v1、思考链分离与非流式 JSON 回退）
 app.post('/api/custom-proxy/chat', async (req, res) => {
   const body = (req.body ?? {}) as CustomProxyBody;
   const validated = normalizeAndValidateBaseUrl(body.baseUrl);
@@ -750,7 +820,7 @@ app.post('/api/custom-proxy/chat', async (req, res) => {
   };
   if (token) headers.Authorization = `Bearer ${token}`;
 
-  const endpointUrl = buildChatCompletionsUrl(validated.url);
+  const candidates = buildCandidateBaseUrls(validated.url, validated.hasExplicitPath);
   const startedAt = Date.now();
   const abortController = new AbortController();
   const timeoutTimer = setTimeout(() => abortController.abort(), 120000);
@@ -759,22 +829,58 @@ app.post('/api/custom-proxy/chat', async (req, res) => {
   });
 
   try {
-    const upstream = await safeFetchRelay(endpointUrl, {
-      method: 'POST',
-      headers,
-      signal: abortController.signal,
-      body: JSON.stringify({
-        model: modelId,
-        messages,
-        stream: shouldStream,
-      }),
-    });
+    let upstream: Response | null = null;
+    let chosenUrl = buildChatCompletionsUrl(validated.url);
+    let lastErrText = '';
+    let lastStatus = 0;
 
-    if (!upstream.ok) {
-      const errText = await upstream.text().catch(() => '');
-      res.status(upstream.status).json({
-        error: buildFriendlyStatusHint(upstream.status, errText),
+    const triedUrls: string[] = [];
+    for (let idx = 0; idx < candidates.length; idx += 1) {
+      const candidateUrl = buildChatCompletionsUrl(candidates[idx]);
+      chosenUrl = candidateUrl;
+      triedUrls.push(candidateUrl);
+      const attempt = await safeFetchRelay(candidateUrl, {
+        method: 'POST',
+        headers,
+        signal: abortController.signal,
+        body: JSON.stringify({
+          model: modelId,
+          messages,
+          stream: shouldStream,
+        }),
       });
+
+      if (attempt.ok) {
+        upstream = attempt;
+        break;
+      }
+
+      lastStatus = attempt.status;
+      lastErrText = await attempt.text().catch(() => '');
+
+      // 只要不是「模型不存在/无可用渠道」404，所有路由级 404/405 都自动继续尝试下一个候选前缀
+      const shouldRetryNextPath =
+        idx < candidates.length - 1 &&
+        (attempt.status === 405 || (attempt.status === 404 && !isModelNotFoundError(lastErrText)));
+
+      if (!shouldRetryNextPath) {
+        const baseHint = buildFriendlyStatusHint(attempt.status, lastErrText, candidateUrl, modelId);
+        const suffix =
+          attempt.status === 404 && !isModelNotFoundError(lastErrText) && triedUrls.length > 1
+            ? `（已尝试：${triedUrls.slice(0, 4).join('；')}）`
+            : '';
+        res.status(attempt.status).json({ error: `${baseHint}${suffix}` });
+        return;
+      }
+    }
+
+    if (!upstream) {
+      const baseHint = buildFriendlyStatusHint(lastStatus || 404, lastErrText, chosenUrl, modelId);
+      const suffix =
+        (lastStatus || 404) === 404 && triedUrls.length > 1
+          ? `（已尝试：${triedUrls.slice(0, 4).join('；')}）`
+          : '';
+      res.status(lastStatus || 404).json({ error: `${baseHint}${suffix}` });
       return;
     }
 
@@ -991,10 +1097,7 @@ app.post('/api/custom-proxy/image', async (req, res) => {
     return;
   }
   const negativePrompt = clampString(body.negativePrompt, 1000).trim();
-  const baseUrl = validated.url.replace(/\/models$/i, '');
-  const endpointUrl = baseUrl.endsWith('/images/generations')
-    ? baseUrl
-    : `${baseUrl}/images/generations`;
+  const candidates = buildCandidateBaseUrls(validated.url, validated.hasExplicitPath);
   const modelId = clampString(body.modelId, 160).trim() || 'dall-e-3';
   const sizeMap: Record<string, string> = {
     '1:1': '1024x1024',
@@ -1005,42 +1108,100 @@ app.post('/api/custom-proxy/image', async (req, res) => {
   };
   const size = sizeMap[String(body.aspectRatio || '3:4')] || '1024x1024';
 
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+  };
   const imageToken = normalizeAuthToken(body.authToken);
   if (imageToken) {
     headers.Authorization = `Bearer ${imageToken}`;
   }
 
   try {
-    const upstream = await safeFetchRelay(endpointUrl, {
-      method: 'POST',
-      headers,
-      signal: AbortSignal.timeout(90000),
-      body: JSON.stringify({
-        model: modelId,
-        prompt,
-        ...(negativePrompt ? { negative_prompt: negativePrompt } : {}),
-        n: 1,
-        size,
-      }),
-    });
-    if (!upstream.ok) {
-      const errText = await upstream.text().catch(() => '');
-      res.status(upstream.status).json({
-        error: buildFriendlyStatusHint(upstream.status, errText),
+    let upstream: Response | null = null;
+    let chosenUrl = buildImageGenerationsUrl(validated.url);
+    let lastStatus = 0;
+    let lastErrText = '';
+    const triedUrls: string[] = [];
+
+    for (let idx = 0; idx < candidates.length; idx += 1) {
+      const candidateUrl = buildImageGenerationsUrl(candidates[idx]);
+      chosenUrl = candidateUrl;
+      triedUrls.push(candidateUrl);
+      const attempt = await safeFetchRelay(candidateUrl, {
+        method: 'POST',
+        headers,
+        signal: AbortSignal.timeout(90000),
+        body: JSON.stringify({
+          model: modelId,
+          prompt,
+          ...(negativePrompt ? { negative_prompt: negativePrompt } : {}),
+          n: 1,
+          size,
+        }),
+      });
+      if (attempt.ok) {
+        upstream = attempt;
+        break;
+      }
+      lastStatus = attempt.status;
+      lastErrText = await attempt.text().catch(() => '');
+      const shouldRetryNextPath =
+        idx < candidates.length - 1 &&
+        (attempt.status === 405 || (attempt.status === 404 && !isModelNotFoundError(lastErrText)));
+      if (!shouldRetryNextPath) {
+        const baseHint = buildFriendlyStatusHint(attempt.status, lastErrText, candidateUrl, modelId);
+        const suffix =
+          attempt.status === 404 && !isModelNotFoundError(lastErrText) && triedUrls.length > 1
+            ? `（已尝试：${triedUrls.slice(0, 4).join('；')}）`
+            : '';
+        res.status(attempt.status).json({ error: `${baseHint}${suffix}` });
+        return;
+      }
+    }
+
+    if (!upstream) {
+      const baseHint = buildFriendlyStatusHint(lastStatus || 404, lastErrText, chosenUrl, modelId);
+      const suffix =
+        (lastStatus || 404) === 404 && triedUrls.length > 1
+          ? `（已尝试：${triedUrls.slice(0, 4).join('；')}）`
+          : '';
+      res.status(lastStatus || 404).json({ error: `${baseHint}${suffix}` });
+      return;
+    }
+
+    const upstreamType = (upstream.headers.get('content-type') || '').toLowerCase();
+    const rawText = await upstream.text().catch(() => '');
+    let data: {
+      data?: Array<{ b64_json?: string; url?: string; mime_type?: string }>;
+      images?: Array<{ b64_json?: string; url?: string }>;
+      url?: string;
+      error?: { message?: string };
+    } = {};
+    try {
+      data = rawText ? (JSON.parse(rawText) as typeof data) : {};
+    } catch {
+      res.status(502).json({
+        error: upstreamType.includes('text/html')
+          ? `生图接口返回了网页而非图片数据（${chosenUrl}），请核对中转站地址是否需要 /v1。`
+          : `生图接口返回的数据格式异常（${chosenUrl}）。`,
       });
       return;
     }
-    const data = (await upstream.json()) as {
-      data?: Array<{ b64_json?: string; url?: string }>;
-    };
-    const first = data.data?.[0];
-    if (first?.b64_json) {
-      res.json({ url: `data:image/png;base64,${first.b64_json}`, mimeType: 'image/png' });
+    if (data.error?.message) {
+      res.status(502).json({ error: `生图上游报错：${data.error.message.slice(0, 180)}` });
       return;
     }
-    if (first?.url) {
-      res.json({ url: first.url, mimeType: 'image/png' });
+    const first = data.data?.[0] || data.images?.[0];
+    if (first?.b64_json) {
+      const b64 = first.b64_json.trim();
+      const url = b64.startsWith('data:') ? b64 : `data:image/png;base64,${b64}`;
+      res.json({ url, mimeType: 'image/png' });
+      return;
+    }
+    const directUrl = first?.url || data.url;
+    if (directUrl) {
+      res.json({ url: directUrl, mimeType: 'image/png' });
       return;
     }
     res.status(502).json({ error: '生图接口未返回图片 URL 或 base64 数据。' });
@@ -1138,41 +1299,74 @@ app.post('/api/custom-proxy/tts', async (req, res) => {
     res.status(400).json({ error: '没有可供朗读的文本内容。' });
     return;
   }
-  const baseUrl = validated.url.replace(/\/models$/i, '');
-  const endpointUrl = baseUrl.endsWith('/audio/speech')
-    ? baseUrl
-    : `${baseUrl}/audio/speech`;
+  const candidates = buildCandidateBaseUrls(validated.url, validated.hasExplicitPath);
   const modelId = clampString(body.modelId, 160).trim() || 'tts-1';
   const voice = clampString(body.voiceId, 80).trim() || 'alloy';
   const speed = Number.isFinite(Number(body.speed))
     ? Math.max(0.5, Math.min(2, Number(body.speed)))
     : 1;
 
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Accept: 'audio/mpeg, audio/*, application/json',
+  };
   const ttsToken = normalizeAuthToken(body.authToken);
   if (ttsToken) {
     headers.Authorization = `Bearer ${ttsToken}`;
   }
 
   try {
-    const upstream = await safeFetchRelay(endpointUrl, {
-      method: 'POST',
-      headers,
-      signal: AbortSignal.timeout(60000),
-      body: JSON.stringify({
-        model: modelId,
-        input: text,
-        voice,
-        speed,
-      }),
-    });
-    if (!upstream.ok) {
-      const errText = await upstream.text().catch(() => '');
-      res.status(upstream.status).json({
-        error: buildFriendlyStatusHint(upstream.status, errText),
+    let upstream: Response | null = null;
+    let chosenUrl = buildAudioSpeechUrl(validated.url);
+    let lastStatus = 0;
+    let lastErrText = '';
+    const triedUrls: string[] = [];
+
+    for (let idx = 0; idx < candidates.length; idx += 1) {
+      const candidateUrl = buildAudioSpeechUrl(candidates[idx]);
+      chosenUrl = candidateUrl;
+      triedUrls.push(candidateUrl);
+      const attempt = await safeFetchRelay(candidateUrl, {
+        method: 'POST',
+        headers,
+        signal: AbortSignal.timeout(60000),
+        body: JSON.stringify({
+          model: modelId,
+          input: text,
+          voice,
+          speed,
+        }),
       });
+      if (attempt.ok) {
+        upstream = attempt;
+        break;
+      }
+      lastStatus = attempt.status;
+      lastErrText = await attempt.text().catch(() => '');
+      const shouldRetryNextPath =
+        idx < candidates.length - 1 &&
+        (attempt.status === 405 || (attempt.status === 404 && !isModelNotFoundError(lastErrText)));
+      if (!shouldRetryNextPath) {
+        const baseHint = buildFriendlyStatusHint(attempt.status, lastErrText, candidateUrl, modelId);
+        const suffix =
+          attempt.status === 404 && !isModelNotFoundError(lastErrText) && triedUrls.length > 1
+            ? `（已尝试：${triedUrls.slice(0, 4).join('；')}）`
+            : '';
+        res.status(attempt.status).json({ error: `${baseHint}${suffix}` });
+        return;
+      }
+    }
+
+    if (!upstream) {
+      const baseHint = buildFriendlyStatusHint(lastStatus || 404, lastErrText, chosenUrl, modelId);
+      const suffix =
+        (lastStatus || 404) === 404 && triedUrls.length > 1
+          ? `（已尝试：${triedUrls.slice(0, 4).join('；')}）`
+          : '';
+      res.status(lastStatus || 404).json({ error: `${baseHint}${suffix}` });
       return;
     }
+
     const contentType = upstream.headers.get('content-type') || 'audio/mpeg';
     const buffer = Buffer.from(await upstream.arrayBuffer());
     res.json({
@@ -1183,6 +1377,11 @@ app.post('/api/custom-proxy/tts', async (req, res) => {
       error: formatRelayNetworkError(err),
     });
   }
+});
+
+// 未匹配的 /api/* 路由统一返回 JSON 404，避免落入前端 SPA HTML 回退
+app.all('/api/*', (_req, res) => {
+  res.status(404).json({ error: '未找到对应的服务端 API 路由，请检查接口路径。' });
 });
 
 async function startServer() {

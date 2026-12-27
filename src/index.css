@@ -755,6 +755,40 @@ html.style-chinese #nocturne_chat_root .nocturne-system-note {
 #nocturne_chat_root .nocturne-bubble-ai,
 #nocturne_chat_root .nocturne-bubble-user {
   transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+#nocturne_chat_root button,
+#nocturne_chat_root a {
+  -webkit-tap-highlight-color: transparent;
+}
+
+#nocturne_chat_root .nocturne-bubble-ai pre,
+#nocturne_chat_root .nocturne-bubble-user pre,
+#nocturne_chat_root .nocturne-bubble-ai table,
+#nocturne_chat_root .nocturne-bubble-user table {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+@media (max-width: 639px) {
+  #nocturne_chat_root .nocturne-intro-card {
+    border-radius: 18px;
+    box-shadow: 0 10px 24px -16px rgba(0, 0, 0, 0.42);
+  }
+  #nocturne_chat_root .nocturne-bubble-ai,
+  #nocturne_chat_root .nocturne-bubble-user {
+    padding-left: 0.9rem;
+    padding-right: 0.9rem;
+    box-shadow: 0 8px 20px -14px rgba(0, 0, 0, 0.36);
+  }
+  #nocturne_chat_root .nocturne-action-chip {
+    box-shadow: 0 2px 8px -6px rgba(0, 0, 0, 0.28);
+  }
+  #nocturne_chat_root .nocturne-model-bar {
+    -webkit-overflow-scrolling: touch;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

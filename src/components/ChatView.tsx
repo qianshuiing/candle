@@ -723,9 +723,13 @@ export function ChatView({
         body: JSON.stringify(
           isCustomEndpoint
             ? {
-                baseUrl: activeEndpoint.baseUrl,
-                authToken: activeEndpoint.authToken,
-                modelId: activeModelLabel,
+                baseUrl: activeEndpoint.baseUrl.trim(),
+                authToken: activeEndpoint.authToken.trim(),
+                modelId:
+                  activeModelLabel.trim() ||
+                  activeEndpoint.favoriteModels[0] ||
+                  activeEndpoint.models[0] ||
+                  '',
                 stream: modelConfig.streamEnabled,
                 systemInstruction: systemInstructionWithChannel,
                 messages: cleanedHistory,
@@ -774,6 +778,28 @@ export function ChatView({
       let buffer = '';
       let rawAdded = '';
 
+      const processSseLine = (rawLine: string) => {
+        const line = rawLine.trim();
+        if (!line.startsWith('data:')) return;
+        const jsonStr = line.slice(5).trim();
+        if (!jsonStr || jsonStr === '[DONE]') return;
+        let evt: { type?: string; text?: string; message?: string };
+        try {
+          evt = JSON.parse(jsonStr) as { type?: string; text?: string; message?: string };
+        } catch {
+          return;
+        }
+        if (evt.type === 'delta' && evt.text) {
+          rawAdded += evt.text;
+          const split = splitThinkTags(rawAdded);
+          const merged =
+            mode === 'continue' ? mergeContinuation(initialContent, split.body) : split.body;
+          applyContentUpdate(merged);
+        } else if (evt.type === 'error') {
+          throw new Error(evt.message || '生成回复时发生错误');
+        }
+      };
+
       while (true) {
         const { value, done } = await reader.read();
         if (done) break;
@@ -783,25 +809,11 @@ export function ChatView({
         buffer = lines.pop() || '';
 
         for (const rawLine of lines) {
-          const line = rawLine.trim();
-          if (!line.startsWith('data:')) continue;
-          const jsonStr = line.slice(5).trim();
-          if (!jsonStr) continue;
-          const evt = JSON.parse(jsonStr) as {
-            type?: string;
-            text?: string;
-            message?: string;
-          };
-          if (evt.type === 'delta' && evt.text) {
-            rawAdded += evt.text;
-            const split = splitThinkTags(rawAdded);
-            const merged =
-              mode === 'continue' ? mergeContinuation(initialContent, split.body) : split.body;
-            applyContentUpdate(merged);
-          } else if (evt.type === 'error') {
-            throw new Error(evt.message || '生成回复时发生错误');
-          }
+          processSseLine(rawLine);
         }
+      }
+      if (buffer.trim()) {
+        processSseLine(buffer);
       }
 
       const finalSplit = splitThinkTags(rawAdded);
@@ -1086,10 +1098,12 @@ export function ChatView({
       .filter(Boolean)
       .join('. ');
 
+    const explicitImageEpId = modelConfig.apiBindings?.image?.endpointId || '';
+    const explicitImageEp = explicitImageEpId
+      ? apiEndpoints.find((e) => e.id === explicitImageEpId)
+      : undefined;
     const binding = resolvePurposeBinding(modelConfig, apiEndpoints, 'image');
-    const useCustom =
-      Boolean(modelConfig.apiBindings?.image?.endpointId) &&
-      binding.endpoint?.providerType === 'openai-compatible';
+    const useCustom = Boolean(explicitImageEp && explicitImageEp.providerType === 'openai-compatible');
 
     setGeneratingImage(true);
     setGeneratingImageMsgId(target.id);
@@ -1099,11 +1113,15 @@ export function ChatView({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(
-          useCustom
+          useCustom && explicitImageEp
             ? {
-                baseUrl: binding.endpoint!.baseUrl,
-                authToken: binding.endpoint!.authToken,
-                modelId: binding.modelId || 'dall-e-3',
+                baseUrl: explicitImageEp.baseUrl.trim(),
+                authToken: explicitImageEp.authToken.trim(),
+                modelId:
+                  binding.modelId.trim() ||
+                  explicitImageEp.favoriteModels[0] ||
+                  explicitImageEp.models[0] ||
+                  'dall-e-3',
                 prompt: scenePrompt,
                 negativePrompt: preset.negative,
                 aspectRatio: preset.aspectRatio,
@@ -1219,20 +1237,26 @@ export function ChatView({
     profile: VoiceProfile,
     tagId: string
   ) => {
+    const explicitVoiceEpId = modelConfig.apiBindings?.voice?.endpointId || '';
+    const explicitVoiceEp = explicitVoiceEpId
+      ? apiEndpoints.find((e) => e.id === explicitVoiceEpId)
+      : undefined;
     const binding = resolvePurposeBinding(modelConfig, apiEndpoints, 'voice');
-    const useCustom =
-      Boolean(modelConfig.apiBindings?.voice?.endpointId) &&
-      binding.endpoint?.providerType === 'openai-compatible';
+    const useCustom = Boolean(explicitVoiceEp && explicitVoiceEp.providerType === 'openai-compatible');
 
     const res = await fetch(useCustom ? '/api/custom-proxy/tts' : '/api/tts', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(
-        useCustom
+        useCustom && explicitVoiceEp
           ? {
-              baseUrl: binding.endpoint!.baseUrl,
-              authToken: binding.endpoint!.authToken,
-              modelId: binding.modelId || 'tts-1',
+              baseUrl: explicitVoiceEp.baseUrl.trim(),
+              authToken: explicitVoiceEp.authToken.trim(),
+              modelId:
+                binding.modelId.trim() ||
+                explicitVoiceEp.favoriteModels[0] ||
+                explicitVoiceEp.models[0] ||
+                'tts-1',
               text,
               voiceId: profile.voiceId,
               speed: profile.speed,
@@ -1357,7 +1381,7 @@ export function ChatView({
       {/* 极简顶部栏（右上角仅保留 1 个简约按钮） */}
       <header
         id="nocturne_chat_header"
-        className="relative z-20 safe-top flex items-center justify-between gap-2 px-3 sm:px-4 py-2.5 border-b backdrop-blur-md"
+        className="relative z-20 safe-top flex items-center justify-between gap-2 px-3 sm:px-4 py-2.5 border-b backdrop-blur-md shrink-0"
         style={{
           borderColor: 'var(--border-brass)',
           backgroundColor:
@@ -1374,15 +1398,15 @@ export function ChatView({
               : 'rgba(242, 230, 211, 0.88)',
         }}
       >
-        <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
           <button
             type="button"
             onClick={onBack}
-            className="p-2 -ml-1.5 rounded-lg transition-opacity hover:opacity-75 cursor-pointer shrink-0"
+            className="w-9 h-9 -ml-1 rounded-xl inline-flex items-center justify-center transition-all hover:opacity-80 active:scale-95 cursor-pointer shrink-0 touch-manipulation"
             style={{ color: 'var(--brass)' }}
             aria-label="返回资料库"
           >
-            <ArrowLeft size={18} />
+            <ArrowLeft size={19} />
           </button>
           {character.avatarUrl && !avatarFailed ? (
             <img
@@ -1390,14 +1414,14 @@ export function ChatView({
               alt={character.name}
               referrerPolicy="no-referrer"
               onError={() => setAvatarFailed(true)}
-              className={`nocturne-chat-avatar nocturne-avatar-3d w-8 h-8 rounded-full object-cover object-top shrink-0 ${
+              className={`nocturne-chat-avatar nocturne-avatar-3d w-8 h-8 sm:w-9 sm:h-9 rounded-full object-cover object-top shrink-0 ${
                 character.avatarPopout3d ? 'nocturne-avatar-cutout' : ''
               }`}
               style={{ borderColor: 'var(--border-strong)' }}
             />
           ) : (
             <div
-              className="nocturne-chat-avatar w-8 h-8 rounded-full flex items-center justify-center text-xs font-display border shrink-0"
+              className="nocturne-chat-avatar w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center text-xs font-display border shrink-0"
               style={{
                 borderColor: 'var(--border-strong)',
                 backgroundColor: 'var(--bg-elevated)',
@@ -1407,7 +1431,7 @@ export function ChatView({
               {character.name.slice(0, 1)}
             </div>
           )}
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <h1 className="nocturne-chat-title font-display text-sm sm:text-base font-semibold truncate" style={{ color: 'var(--fg-primary)' }}>
               {character.name}
             </h1>
@@ -1423,18 +1447,18 @@ export function ChatView({
             onClick={() => setPhoneOpen((v) => !v)}
             title="打开小手机（线上聊天，与线下剧情互通）"
             aria-label="打开小手机"
-            className="nocturne-header-btn relative inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg border transition-colors cursor-pointer shrink-0 text-xs"
+            className="nocturne-header-btn relative w-9 h-9 sm:w-auto sm:h-auto sm:px-2.5 sm:py-2 rounded-xl sm:rounded-lg border inline-flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer shrink-0 text-xs touch-manipulation"
             style={{
               borderColor: phoneOpen ? 'var(--accent)' : 'var(--border-brass)',
               color: phoneOpen ? 'var(--accent)' : 'var(--brass)',
               backgroundColor: phoneOpen ? 'var(--brass-glow)' : 'var(--bg-elevated)',
             }}
           >
-            <Smartphone size={15} />
+            <Smartphone size={16} />
             <span className="hidden sm:inline font-medium">小手机</span>
             {syncedPhoneCount > 0 && (
               <span
-                className="w-1.5 h-1.5 rounded-full shrink-0"
+                className="w-1.5 h-1.5 rounded-full shrink-0 absolute top-1.5 right-1.5 sm:static"
                 style={{ backgroundColor: 'var(--success)' }}
               />
             )}
@@ -1444,7 +1468,7 @@ export function ChatView({
             type="button"
             onClick={() => setDrawerTab(drawerTab ? null : 'branch')}
             aria-label="打开分支、记忆与设置抽屉"
-            className="nocturne-header-btn p-2 rounded-lg border transition-colors cursor-pointer shrink-0"
+            className="nocturne-header-btn w-9 h-9 sm:w-auto sm:h-auto sm:p-2 rounded-xl sm:rounded-lg border inline-flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0 touch-manipulation"
             style={{
               borderColor: drawerTab ? 'var(--accent)' : 'var(--border-brass)',
               color: drawerTab ? 'var(--brass)' : 'var(--fg-primary)',
@@ -1474,16 +1498,16 @@ export function ChatView({
       <main
         ref={scrollContainerRef}
         onScroll={handleChatScroll}
-        className="relative z-10 flex-1 overflow-y-auto px-3 sm:px-6 py-5 sm:py-7"
+        className="relative z-10 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-3 sm:px-6 py-4 sm:py-7"
       >
         <div
           id="nocturne_message_list"
-          className="mx-auto w-full max-w-[780px] flex flex-col"
+          className="mx-auto w-full max-w-[780px] flex flex-col min-w-0"
           style={{ gap: `${styleConfig.spacing}px` }}
         >
           {/* 角色头像、名称与简介卡片 */}
           <div
-            className="nocturne-intro-card nocturne-panel rounded-xl p-4 sm:p-5 flex items-start gap-4"
+            className="nocturne-intro-card nocturne-panel rounded-2xl sm:rounded-xl p-3.5 sm:p-5 flex items-start gap-3 sm:gap-4"
             style={{
               backgroundColor:
                 styleConfig.themeStyle === 'cyber'
@@ -1505,12 +1529,12 @@ export function ChatView({
                 alt={character.name}
                 referrerPolicy="no-referrer"
                 onError={() => setAvatarFailed(true)}
-                className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl object-cover object-top border shrink-0"
+                className="w-12 h-12 sm:w-16 sm:h-16 rounded-xl object-cover object-top border shrink-0"
                 style={{ borderColor: 'var(--border-strong)' }}
               />
             ) : (
               <div
-                className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl flex items-center justify-center text-xl font-display border shrink-0"
+                className="w-12 h-12 sm:w-16 sm:h-16 rounded-xl flex items-center justify-center text-lg sm:text-xl font-display border shrink-0"
                 style={{
                   borderColor: 'var(--border-strong)',
                   backgroundColor: 'var(--bg-elevated)',
@@ -1641,7 +1665,7 @@ export function ChatView({
 
                 {/* 消息气泡（AI 回复支持长按 / 右键弹出操作菜单） */}
                 <div
-                  className={isEditing ? 'w-full' : isUser ? 'max-w-[88%] sm:max-w-[76%]' : 'w-full'}
+                  className={`min-w-0 ${isEditing ? 'w-full' : isUser ? 'max-w-[90%] sm:max-w-[76%]' : 'w-full'}`}
                   onPointerDown={(e) => handlePressStart(e, msg)}
                   onPointerMove={handlePressMove}
                   onPointerUp={cancelLongPress}
@@ -1724,14 +1748,14 @@ export function ChatView({
                 {/* 多版本切换（重新生成保留旧版）与轻量操作 */}
                 {!isEditing && !isCurrentThinking && (
                   <div
-                    className={`nocturne-message-actions mt-1.5 px-0.5 flex flex-wrap items-center gap-3 text-[11px] ${
+                    className={`nocturne-message-actions mt-2 px-0.5 flex flex-wrap items-center gap-1.5 sm:gap-3 text-[11px] max-w-full ${
                       isUser ? 'flex-row-reverse' : 'flex-row'
                     }`}
                     style={{ color: 'var(--fg-muted)' }}
                   >
                     {!isUser && altCount > 1 && (
                       <div
-                        className="nocturne-version-pager inline-flex items-center gap-1 px-2 py-0.5 rounded border font-mono-code"
+                        className="nocturne-version-pager inline-flex items-center gap-1 px-2 py-1 sm:py-0.5 rounded-lg sm:rounded border font-mono-code min-h-[30px] sm:min-h-0"
                         style={{
                           borderColor: 'var(--border-brass)',
                           backgroundColor: 'var(--bg-elevated)',
@@ -1741,10 +1765,10 @@ export function ChatView({
                         <button
                           type="button"
                           onClick={() => handleSwitchAlternative(msg.id, -1)}
-                          className="p-0.5 hover:opacity-75 cursor-pointer"
+                          className="p-1 sm:p-0.5 hover:opacity-75 active:scale-90 cursor-pointer touch-manipulation"
                           aria-label={idx === 0 ? '切换上一页开场白' : '切换上一版本回复'}
                         >
-                          <ChevronLeft size={12} />
+                          <ChevronLeft size={13} />
                         </button>
                         <span>
                           {idx === 0 ? `开场白 ${altIndex + 1} / ${altCount}` : `${altIndex + 1} / ${altCount}`}
@@ -1752,10 +1776,10 @@ export function ChatView({
                         <button
                           type="button"
                           onClick={() => handleSwitchAlternative(msg.id, 1)}
-                          className="p-0.5 hover:opacity-75 cursor-pointer"
+                          className="p-1 sm:p-0.5 hover:opacity-75 active:scale-90 cursor-pointer touch-manipulation"
                           aria-label={idx === 0 ? '切换下一页开场白' : '切换下一版本回复'}
                         >
-                          <ChevronRight size={12} />
+                          <ChevronRight size={13} />
                         </button>
                       </div>
                     )}
@@ -1766,7 +1790,11 @@ export function ChatView({
                           type="button"
                           onClick={() => handleStartEdit(msg)}
                           disabled={streaming}
-                          className="opacity-60 sm:opacity-0 group-hover:opacity-100 transition-opacity hover:underline cursor-pointer disabled:opacity-30"
+                          className="nocturne-action-chip px-2.5 py-1 sm:px-0 sm:py-0 rounded-lg sm:rounded-none border sm:border-0 opacity-85 sm:opacity-0 group-hover:opacity-100 transition-all active:scale-95 hover:underline cursor-pointer disabled:opacity-30 touch-manipulation min-h-[28px] sm:min-h-0"
+                          style={{
+                            borderColor: 'var(--border-brass)',
+                            backgroundColor: 'var(--bg-elevated)',
+                          }}
                         >
                           编辑
                         </button>
@@ -1774,14 +1802,18 @@ export function ChatView({
                           type="button"
                           onClick={() => handleDeleteMessage(msg.id)}
                           disabled={streaming}
-                          className="opacity-60 sm:opacity-0 group-hover:opacity-100 transition-opacity hover:underline cursor-pointer disabled:opacity-30"
-                          style={{ color: 'var(--danger)' }}
+                          className="nocturne-action-chip px-2.5 py-1 sm:px-0 sm:py-0 rounded-lg sm:rounded-none border sm:border-0 opacity-85 sm:opacity-0 group-hover:opacity-100 transition-all active:scale-95 hover:underline cursor-pointer disabled:opacity-30 touch-manipulation min-h-[28px] sm:min-h-0"
+                          style={{
+                            color: 'var(--danger)',
+                            borderColor: 'var(--border-brass)',
+                            backgroundColor: 'var(--bg-elevated)',
+                          }}
                         >
                           删除
                         </button>
                       </>
                     ) : (
-                      <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5 sm:gap-x-3.5 sm:gap-y-1.5">
                         <button
                           type="button"
                           disabled={loadingVoiceMsgId === msg.id}
@@ -1791,8 +1823,12 @@ export function ChatView({
                               ? '朗读全文（含环境与动作描写）'
                               : '仅朗读台词与心理活动'
                           }
-                          className="inline-flex items-center gap-1 hover:opacity-100 opacity-80 cursor-pointer disabled:opacity-40"
-                          style={{ color: playingMsgId === msg.id ? 'var(--accent)' : 'var(--brass)' }}
+                          className="nocturne-action-chip inline-flex items-center gap-1 px-2.5 py-1.5 sm:px-0 sm:py-0 rounded-lg sm:rounded-none border sm:border-0 hover:opacity-100 opacity-90 sm:opacity-80 active:scale-95 transition-all cursor-pointer disabled:opacity-40 touch-manipulation min-h-[30px] sm:min-h-0 whitespace-nowrap"
+                          style={{
+                            color: playingMsgId === msg.id ? 'var(--accent)' : 'var(--brass)',
+                            borderColor: 'var(--border-brass)',
+                            backgroundColor: 'var(--bg-elevated)',
+                          }}
                         >
                           {playingMsgId === msg.id ? (
                             <>
@@ -1813,8 +1849,12 @@ export function ChatView({
                             type="button"
                             onClick={() => void handleRegenerateMessage(msg)}
                             title="重新生成这条回复（保留旧版可左右切换）"
-                            className="inline-flex items-center gap-1 hover:opacity-100 opacity-80 cursor-pointer"
-                            style={{ color: 'var(--brass)' }}
+                            className="nocturne-action-chip inline-flex items-center gap-1 px-2.5 py-1.5 sm:px-0 sm:py-0 rounded-lg sm:rounded-none border sm:border-0 hover:opacity-100 opacity-90 sm:opacity-80 active:scale-95 transition-all cursor-pointer touch-manipulation min-h-[30px] sm:min-h-0 whitespace-nowrap"
+                            style={{
+                              color: 'var(--brass)',
+                              borderColor: 'var(--border-brass)',
+                              backgroundColor: 'var(--bg-elevated)',
+                            }}
                           >
                             <RefreshCw size={11} />
                             <span>重新生成</span>
@@ -1825,8 +1865,12 @@ export function ChatView({
                           disabled={generatingImage || streaming}
                           onClick={() => void handleQuickGenerateImage(msg)}
                           title="按插件区当前生图预设，为这条回复快速生成配图"
-                          className="inline-flex items-center gap-1 hover:opacity-100 opacity-80 cursor-pointer disabled:opacity-45"
-                          style={{ color: 'var(--brass)' }}
+                          className="nocturne-action-chip inline-flex items-center gap-1 px-2.5 py-1.5 sm:px-0 sm:py-0 rounded-lg sm:rounded-none border sm:border-0 hover:opacity-100 opacity-90 sm:opacity-80 active:scale-95 transition-all cursor-pointer disabled:opacity-45 touch-manipulation min-h-[30px] sm:min-h-0 whitespace-nowrap"
+                          style={{
+                            color: 'var(--brass)',
+                            borderColor: 'var(--border-brass)',
+                            backgroundColor: 'var(--bg-elevated)',
+                          }}
                         >
                           <ImageIcon size={12} />
                           <span>{generatingImageMsgId === msg.id ? '绘制中…' : '生图'}</span>
@@ -1835,8 +1879,12 @@ export function ChatView({
                           <button
                             type="button"
                             onClick={() => void handleContinue()}
-                            className="inline-flex items-center gap-1 hover:opacity-100 opacity-80 cursor-pointer"
-                            style={{ color: 'var(--brass)' }}
+                            className="nocturne-action-chip inline-flex items-center gap-1 px-2.5 py-1.5 sm:px-0 sm:py-0 rounded-lg sm:rounded-none border sm:border-0 hover:opacity-100 opacity-90 sm:opacity-80 active:scale-95 transition-all cursor-pointer touch-manipulation min-h-[30px] sm:min-h-0 whitespace-nowrap"
+                            style={{
+                              color: 'var(--brass)',
+                              borderColor: 'var(--border-brass)',
+                              backgroundColor: 'var(--bg-elevated)',
+                            }}
                           >
                             <Play size={11} />
                             <span>继续生成</span>
@@ -1849,13 +1897,13 @@ export function ChatView({
 
                 {/* AI 回复下方展示的配图 */}
                 {!isUser && Array.isArray(msg.generatedImages) && msg.generatedImages.length > 0 && (
-                  <div className="mt-2.5 flex flex-wrap gap-3">
+                  <div className="mt-2.5 flex flex-wrap gap-3 w-full">
                     {msg.generatedImages.map((img) => {
                       const isSaved = galleryItems.some((g) => g.url === img.url);
                       return (
                         <div
                           key={img.id}
-                          className="rounded-xl overflow-hidden border max-w-[260px] w-full"
+                          className="rounded-2xl sm:rounded-xl overflow-hidden border max-w-full sm:max-w-[260px] w-full shadow-sm"
                           style={{
                             borderColor: 'var(--border-brass)',
                             backgroundColor: 'var(--bg-elevated)',
@@ -1864,41 +1912,43 @@ export function ChatView({
                           <img
                             src={img.url}
                             alt={img.presetName || 'AI 生成配图'}
-                            className="w-full h-auto max-h-[340px] object-cover block"
+                            className="w-full h-auto max-h-[360px] sm:max-h-[340px] object-cover block"
                           />
                           <div
-                            className="px-2.5 py-2 border-t flex items-center justify-between gap-2 text-[11px]"
+                            className="px-3 py-2 border-t flex items-center justify-between gap-2 text-[11px]"
                             style={{ borderColor: 'var(--border-brass)', color: 'var(--fg-secondary)' }}
                           >
-                            <span className="truncate opacity-80">{img.presetName || '配图'}</span>
-                            <div className="flex items-center gap-1.5 shrink-0">
+                            <span className="truncate opacity-80 min-w-0">{img.presetName || '配图'}</span>
+                            <div className="flex items-center gap-1 shrink-0">
                               <button
                                 type="button"
                                 onClick={() => setFavoritePicker({ img, msgId: msg.id })}
-                                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded hover:opacity-80 cursor-pointer"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-md hover:opacity-80 active:scale-95 cursor-pointer touch-manipulation"
                                 style={{ color: isSaved ? 'var(--accent)' : 'var(--brass)' }}
                                 title="收藏到全局图库"
                               >
-                                <Heart size={12} fill={isSaved ? 'currentColor' : 'none'} />
+                                <Heart size={13} fill={isSaved ? 'currentColor' : 'none'} />
                                 <span>{isSaved ? '已藏' : '收藏'}</span>
                               </button>
                               <button
                                 type="button"
                                 onClick={() => handleDownloadChatImage(img.url, `nocturne-${img.id}`)}
-                                className="p-0.5 hover:opacity-80 cursor-pointer"
+                                className="p-1.5 rounded-md hover:opacity-80 active:scale-95 cursor-pointer touch-manipulation"
                                 style={{ color: 'var(--fg-secondary)' }}
                                 title="下载图片"
+                                aria-label="下载图片"
                               >
-                                <Download size={12} />
+                                <Download size={13} />
                               </button>
                               <button
                                 type="button"
                                 onClick={() => handleDeleteGeneratedImage(msg.id, img.id)}
-                                className="p-0.5 hover:opacity-80 cursor-pointer"
+                                className="p-1.5 rounded-md hover:opacity-80 active:scale-95 cursor-pointer touch-manipulation"
                                 style={{ color: 'var(--danger)' }}
                                 title="删除此图"
+                                aria-label="删除此图"
                               >
-                                <Trash2 size={12} />
+                                <Trash2 size={13} />
                               </button>
                             </div>
                           </div>
@@ -1986,7 +2036,7 @@ export function ChatView({
                                     color: '#e6eeff',
                                   }}
                                 />
-                                <div className="flex items-center gap-2 shrink-0">
+                                <div className="grid grid-cols-1 sm:flex sm:items-center gap-2 shrink-0 w-full sm:w-auto">
                                   <button
                                     type="button"
                                     onClick={() => {
@@ -2001,7 +2051,7 @@ export function ChatView({
                                         showToast(`已开启「${displayName.trim() || scheme.name}」实时预览`);
                                       }
                                     }}
-                                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs rounded-lg border cursor-pointer transition-opacity hover:opacity-90"
+                                    className="inline-flex items-center justify-center gap-1 px-3 py-2 sm:py-1.5 text-xs rounded-lg border cursor-pointer transition-all hover:opacity-90 active:scale-95 touch-manipulation"
                                     style={{
                                       borderColor: isPreviewingThis
                                         ? 'rgba(164, 196, 255, 0.65)'
@@ -2023,7 +2073,7 @@ export function ChatView({
                                       onSaveThemeScheme?.(finalName, scheme.css);
                                       showToast(`已将「${finalName}」保存至美化包并启用`);
                                     }}
-                                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-lg cursor-pointer transition-opacity hover:opacity-90"
+                                    className="inline-flex items-center justify-center gap-1 px-3 py-2 sm:py-1.5 text-xs font-medium rounded-lg cursor-pointer transition-all hover:opacity-90 active:scale-95 touch-manipulation"
                                     style={{
                                       background:
                                         'linear-gradient(135deg, #6f9eff 0%, #8f7dff 100%)',
@@ -2075,7 +2125,7 @@ export function ChatView({
           type="button"
           onClick={scrollToLatest}
           aria-label="回到最新消息"
-          className="fixed right-4 bottom-32 sm:right-8 sm:bottom-32 z-30 inline-flex items-center gap-1 px-3 py-1.5 rounded-full border text-[11px] shadow-lg backdrop-blur-md cursor-pointer animate-fade-rise"
+          className="fixed right-3 sm:right-8 bottom-[calc(7.5rem+env(safe-area-inset-bottom))] sm:bottom-32 z-30 inline-flex items-center gap-1 px-3.5 py-2 sm:px-3 sm:py-1.5 rounded-full border text-xs sm:text-[11px] shadow-lg backdrop-blur-md cursor-pointer active:scale-95 transition-transform animate-fade-rise touch-manipulation"
           style={{
             borderColor: 'var(--border-strong)',
             backgroundColor:
@@ -2093,7 +2143,7 @@ export function ChatView({
             color: 'var(--brass)',
           }}
         >
-          <ChevronDown size={13} />
+          <ChevronDown size={14} />
           <span>回到最新</span>
         </button>
       )}
@@ -2101,7 +2151,7 @@ export function ChatView({
       {/* 底部输入台 */}
       <footer
         id="nocturne_input_container"
-        className="relative z-20 safe-bottom border-t px-3 sm:px-6 pt-2.5 backdrop-blur-md"
+        className="relative z-20 safe-bottom border-t px-2.5 sm:px-6 pt-2.5 backdrop-blur-md shrink-0"
         style={{
           borderColor: 'var(--border-brass)',
           backgroundColor:
@@ -2118,15 +2168,15 @@ export function ChatView({
               : 'rgba(242, 230, 211, 0.92)',
         }}
       >
-        <div className="mx-auto w-full max-w-[780px] flex flex-col gap-2">
-          <div className="nocturne-model-bar flex items-center gap-2 min-w-0">
+        <div className="mx-auto w-full max-w-[780px] flex flex-col gap-2 min-w-0">
+          <div className="nocturne-model-bar flex items-center gap-1.5 sm:gap-2 min-w-0">
             {/* 模型收藏选择器小图标 */}
             <div ref={modelPickerRef} className="relative shrink-0">
               <button
                 type="button"
                 onClick={() => setModelPopoverOpen((v) => !v)}
                 title="选择收藏的 API 模型（按地址分组）"
-                className="nocturne-model-btn inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[11px] cursor-pointer max-w-[190px]"
+                className="nocturne-model-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 sm:py-1 rounded-xl sm:rounded-md border text-[11px] min-h-[32px] sm:min-h-0 active:scale-95 transition-transform cursor-pointer max-w-[126px] sm:max-w-[190px] touch-manipulation"
                 style={{
                   borderColor: modelPopoverOpen ? 'var(--accent)' : 'var(--border-brass)',
                   backgroundColor: 'var(--bg-elevated)',
@@ -2139,7 +2189,7 @@ export function ChatView({
 
               {modelPopoverOpen && (
                 <div
-                  className="absolute left-0 bottom-full mb-2 w-72 max-h-80 overflow-y-auto rounded-xl border p-3 shadow-2xl z-40"
+                  className="absolute left-0 bottom-full mb-2 w-[min(288px,calc(100vw-24px))] max-w-[calc(100vw-24px)] max-h-[56dvh] sm:max-h-80 overflow-y-auto overscroll-contain rounded-2xl sm:rounded-xl border p-3 shadow-2xl z-40"
                   style={{
                     backgroundColor: 'var(--bg-surface)',
                     borderColor: 'var(--border-strong)',
@@ -2155,7 +2205,7 @@ export function ChatView({
                         setModelPopoverOpen(false);
                         onOpenApiSettings();
                       }}
-                      className="text-[11px] underline cursor-pointer"
+                      className="text-[11px] underline cursor-pointer px-1 py-0.5 touch-manipulation"
                       style={{ color: 'var(--brass)' }}
                     >
                       管理
@@ -2192,7 +2242,7 @@ export function ChatView({
                                     });
                                     setModelPopoverOpen(false);
                                   }}
-                                  className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-mono-code truncate cursor-pointer border"
+                                  className="w-full text-left px-3 py-2 sm:px-2.5 sm:py-1.5 rounded-xl sm:rounded-lg text-xs font-mono-code truncate cursor-pointer border active:scale-[0.99] touch-manipulation"
                                   style={{
                                     borderColor: isActive ? 'var(--accent)' : 'transparent',
                                     backgroundColor: isActive ? 'var(--brass-glow)' : 'var(--bg-elevated)',
@@ -2213,7 +2263,7 @@ export function ChatView({
             </div>
 
             {/* 最多 5 个固定快捷指令胶囊（与 AI 模型栏同行，窄屏可横向滑动） */}
-            <div className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <div className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto snap-x scroll-smooth [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden py-0.5">
               {pinnedQuickCommands.map((cmd) => (
                 <button
                   key={cmd.id}
@@ -2225,7 +2275,7 @@ export function ChatView({
                       ? `${cmd.trigger || cmd.label} — ${cmd.prompt}`
                       : cmd.prompt
                   }
-                  className="nocturne-quick-chip inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] leading-tight whitespace-nowrap shrink-0 transition-all hover:opacity-90 active:scale-95 cursor-pointer disabled:opacity-45"
+                  className="nocturne-quick-chip snap-start inline-flex items-center gap-1 px-2.5 py-1.5 sm:py-1 rounded-full border text-[11px] leading-tight whitespace-nowrap shrink-0 min-h-[30px] sm:min-h-0 transition-all hover:opacity-90 active:scale-95 cursor-pointer disabled:opacity-45 touch-manipulation"
                   style={{
                     borderColor:
                       cmd.kind === 'explained' ? 'var(--accent)' : 'var(--border-brass)',
@@ -2257,7 +2307,7 @@ export function ChatView({
                   }
                 }}
                 title="管理与发送全部全局快捷指令"
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-full border text-[11px] cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 sm:px-2 sm:py-1 rounded-full border text-[11px] min-h-[32px] sm:min-h-0 cursor-pointer whitespace-nowrap active:scale-95 transition-transform touch-manipulation"
                 style={{
                   borderColor:
                     pluginsOpen && pluginsTab === 'commands'
@@ -2273,7 +2323,7 @@ export function ChatView({
                       : 'var(--brass)',
                 }}
               >
-                <Zap size={11} />
+                <Zap size={12} />
                 <span>{extraQuickCommandCount > 0 ? `+${extraQuickCommandCount}` : '指令'}</span>
               </button>
 
@@ -2294,7 +2344,7 @@ export function ChatView({
 
           <div
             id="nocturne_input_box"
-            className="flex items-end gap-2 rounded-xl p-2 border"
+            className="flex items-end gap-1.5 sm:gap-2 rounded-2xl sm:rounded-xl p-1.5 sm:p-2 border min-w-0"
             style={{
               backgroundColor: 'var(--bg-input)',
               borderColor: 'var(--border-strong)',
@@ -2311,7 +2361,7 @@ export function ChatView({
                 }
               }}
               title={pluginsOpen ? '收起扩展功能' : '展开扩展功能（快捷指令 / 生图 / 图库 / 语音）'}
-              className="p-2 rounded-lg shrink-0 border transition-all hover:opacity-85 cursor-pointer"
+              className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl sm:rounded-lg shrink-0 border inline-flex items-center justify-center transition-all hover:opacity-85 active:scale-95 cursor-pointer touch-manipulation"
               style={{
                 borderColor: pluginsOpen ? 'var(--accent)' : 'var(--border-brass)',
                 backgroundColor: pluginsOpen ? 'var(--brass-glow)' : 'var(--bg-elevated)',
@@ -2321,7 +2371,7 @@ export function ChatView({
               aria-expanded={pluginsOpen}
             >
               <Plus
-                size={16}
+                size={18}
                 className={`transition-transform duration-200 ${pluginsOpen ? 'rotate-45' : ''}`}
               />
             </button>
@@ -2340,8 +2390,8 @@ export function ChatView({
                   void handleSend();
                 }
               }}
-              placeholder={`向 ${character.name} 发送消息（Shift + Enter 换行）`}
-              className="nocturne-textarea flex-1 bg-transparent resize-none outline-none text-sm px-2 py-1.5 max-h-40 leading-relaxed"
+              placeholder={`向 ${character.name} 发送消息`}
+              className="nocturne-textarea flex-1 min-w-0 bg-transparent resize-none outline-none text-base sm:text-sm px-1.5 sm:px-2 py-2 sm:py-1.5 max-h-36 sm:max-h-40 leading-snug sm:leading-relaxed"
               style={{ color: 'var(--fg-primary)' }}
             />
 
@@ -2350,7 +2400,7 @@ export function ChatView({
                 type="button"
                 onClick={handleStop}
                 title="停止生成"
-                className="nocturne-stop-btn p-2.5 rounded-lg shrink-0 cursor-pointer"
+                className="nocturne-stop-btn w-10 h-10 sm:w-10 sm:h-10 rounded-xl sm:rounded-lg shrink-0 inline-flex items-center justify-center active:scale-95 transition-transform cursor-pointer touch-manipulation"
                 style={{ backgroundColor: 'var(--danger)', color: '#fff' }}
                 aria-label="停止生成"
               >
@@ -2362,11 +2412,11 @@ export function ChatView({
                 onClick={() => void handleSend()}
                 disabled={!input.trim()}
                 title="发送消息"
-                className="nocturne-send-btn p-2.5 rounded-lg shrink-0 transition-opacity cursor-pointer disabled:opacity-40"
+                className="nocturne-send-btn w-10 h-10 sm:w-10 sm:h-10 rounded-xl sm:rounded-lg shrink-0 inline-flex items-center justify-center transition-all active:scale-95 cursor-pointer disabled:opacity-40 touch-manipulation"
                 style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
                 aria-label="发送消息"
               >
-                <Send size={15} />
+                <Send size={16} />
               </button>
             )}
           </div>
@@ -2416,7 +2466,7 @@ export function ChatView({
       {/* 长按 / 右键 AI 回复操作菜单（编辑 / 重新生成 / 复制 / 退回） */}
       {menuTarget && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-3 sm:p-4 pb-[max(0.875rem,env(safe-area-inset-bottom))]"
           style={{ backgroundColor: 'rgba(8, 3, 5, 0.56)' }}
           onClick={() => {
             setMenuTarget(null);
@@ -2424,7 +2474,7 @@ export function ChatView({
           }}
         >
           <div
-            className="w-full max-w-[320px] rounded-2xl border p-2 shadow-2xl animate-fade-rise"
+            className="w-full max-w-[340px] sm:max-w-[320px] rounded-2xl border p-2 shadow-2xl animate-fade-rise"
             style={{
               backgroundColor: 'var(--bg-surface)',
               borderColor: 'var(--border-strong)',
@@ -2443,7 +2493,7 @@ export function ChatView({
                   <button
                     type="button"
                     onClick={() => setRollbackConfirmMsg(null)}
-                    className="flex-1 py-2 text-xs rounded-lg border cursor-pointer"
+                    className="flex-1 py-2.5 sm:py-2 text-xs rounded-xl sm:rounded-lg border cursor-pointer active:scale-95 touch-manipulation"
                     style={{ borderColor: 'var(--border-brass)', color: 'var(--fg-secondary)' }}
                   >
                     取消
@@ -2451,7 +2501,7 @@ export function ChatView({
                   <button
                     type="button"
                     onClick={() => handleConfirmRollback(rollbackConfirmMsg)}
-                    className="flex-1 py-2 text-xs font-medium rounded-lg cursor-pointer"
+                    className="flex-1 py-2.5 sm:py-2 text-xs font-medium rounded-xl sm:rounded-lg cursor-pointer active:scale-95 touch-manipulation"
                     style={{ backgroundColor: 'var(--danger)', color: '#fff' }}
                   >
                     确认退回
@@ -2463,7 +2513,7 @@ export function ChatView({
                 <button
                   type="button"
                   onClick={() => handleStartEdit(menuTarget)}
-                  className="w-full px-4 py-3 rounded-xl text-sm flex items-center gap-3 hover:opacity-85 cursor-pointer"
+                  className="w-full px-4 py-3 rounded-xl text-sm flex items-center gap-3 hover:opacity-85 active:scale-[0.99] cursor-pointer touch-manipulation"
                   style={{ color: 'var(--fg-primary)' }}
                 >
                   <Edit3 size={16} style={{ color: 'var(--brass)' }} />
@@ -2476,7 +2526,7 @@ export function ChatView({
                     setMenuTarget(null);
                     void handleRegenerateMessage(target);
                   }}
-                  className="w-full px-4 py-3 rounded-xl text-sm flex items-center gap-3 hover:opacity-85 cursor-pointer"
+                  className="w-full px-4 py-3 rounded-xl text-sm flex items-center gap-3 hover:opacity-85 active:scale-[0.99] cursor-pointer touch-manipulation"
                   style={{ color: 'var(--fg-primary)' }}
                 >
                   <RefreshCw size={16} style={{ color: 'var(--brass)' }} />
@@ -2485,7 +2535,7 @@ export function ChatView({
                 <button
                   type="button"
                   onClick={() => void handleCopyMessage(menuTarget.content)}
-                  className="w-full px-4 py-3 rounded-xl text-sm flex items-center gap-3 hover:opacity-85 cursor-pointer"
+                  className="w-full px-4 py-3 rounded-xl text-sm flex items-center gap-3 hover:opacity-85 active:scale-[0.99] cursor-pointer touch-manipulation"
                   style={{ color: 'var(--fg-primary)' }}
                 >
                   <Copy size={16} style={{ color: 'var(--brass)' }} />
@@ -2494,7 +2544,7 @@ export function ChatView({
                 <button
                   type="button"
                   onClick={() => setRollbackConfirmMsg(menuTarget)}
-                  className="w-full px-4 py-3 rounded-xl text-sm flex items-center gap-3 hover:opacity-85 cursor-pointer border-t mt-1 pt-3"
+                  className="w-full px-4 py-3 rounded-xl text-sm flex items-center gap-3 hover:opacity-85 active:scale-[0.99] cursor-pointer border-t mt-1 pt-3 touch-manipulation"
                   style={{ color: 'var(--danger)', borderColor: 'var(--border-brass)' }}
                 >
                   <RotateCcw size={16} />
@@ -2517,7 +2567,7 @@ export function ChatView({
           }}
         >
           <aside
-            className="w-full sm:w-[370px] max-h-[85dvh] sm:max-h-full overflow-y-auto rounded-t-2xl sm:rounded-none border-t sm:border-t-0 sm:border-l p-5 flex flex-col gap-5 animate-fade-rise"
+            className="w-full sm:w-[370px] max-h-[85dvh] sm:max-h-full overflow-y-auto overscroll-contain rounded-t-2xl sm:rounded-none border-t sm:border-t-0 sm:border-l p-4 sm:p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col gap-5 animate-fade-rise"
             style={{
               backgroundColor: 'var(--bg-surface)',
               borderColor: 'var(--border-brass)',
@@ -2525,7 +2575,7 @@ export function ChatView({
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-2 pb-3 border-b" style={{ borderColor: 'var(--border-brass)' }}>
-              <div className="flex items-center gap-1 p-1 rounded-lg border" style={{ borderColor: 'var(--border-brass)', backgroundColor: 'var(--bg-input)' }}>
+              <div className="grid grid-cols-3 sm:flex items-center gap-1 p-1 rounded-xl sm:rounded-lg border flex-1 sm:flex-initial" style={{ borderColor: 'var(--border-brass)', backgroundColor: 'var(--bg-input)' }}>
                 {(
                   [
                     { id: 'branch', label: '分支' },
@@ -2537,7 +2587,7 @@ export function ChatView({
                     key={item.id}
                     type="button"
                     onClick={() => setDrawerTab(item.id)}
-                    className="px-3 py-1 text-xs rounded-md cursor-pointer"
+                    className="px-3 py-1.5 sm:py-1 text-xs rounded-lg sm:rounded-md cursor-pointer active:scale-95 transition-transform touch-manipulation text-center"
                     style={{
                       backgroundColor: drawerTab === item.id ? 'var(--bg-elevated)' : 'transparent',
                       color: drawerTab === item.id ? 'var(--brass)' : 'var(--fg-muted)',
@@ -2550,8 +2600,9 @@ export function ChatView({
               <button
                 type="button"
                 onClick={() => setDrawerTab(null)}
-                className="p-1.5 rounded cursor-pointer"
+                className="w-9 h-9 inline-flex items-center justify-center rounded-xl cursor-pointer active:scale-95 touch-manipulation shrink-0"
                 style={{ color: 'var(--fg-secondary)' }}
+                aria-label="关闭抽屉"
               >
                 <X size={18} />
               </button>

@@ -8,7 +8,7 @@ import type { GlobalCssScheme, GlobalStyleConfig } from '../types/nocturne';
 
 export const OCEAN_SCHEME_ID = 'gcss-ocean-mermaid-cute';
 export const OCEAN_SCHEME_NAME = '碧海汐梦 · 幻光人鱼';
-export const OCEAN_CSS_MARKER = 'ocean-v2-waves-mermaid-mobile';
+export const OCEAN_CSS_MARKER = 'ocean-v3-waves-mermaid-mobile-cards';
 
 export const OCEAN_ASSETS = {
   chatBg: oceanChatBg,
@@ -612,41 +612,84 @@ input[type="checkbox"]:checked::before {
 @media (max-width: 639px) {
   .nocturne-tab-group {
     max-width: 100%;
-    padding: 20px 7px 7px !important;
-    column-gap: 6px !important;
-    row-gap: 24px !important;
+    padding: 8px !important;
+    gap: 8px !important;
     border-radius: 18px !important;
+    border-style: solid !important;
+    border-color: rgba(108, 194, 218, 0.56) !important;
+    box-shadow:
+      0 8px 20px -12px rgba(24, 114, 144, 0.24),
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.96) !important;
   }
   .nocturne-tab-btn {
-    padding: 6px 8px !important;
-    font-size: 11px !important;
+    min-height: 44px;
+    padding: 8px 10px !important;
+    font-size: 12px !important;
     line-height: 1.25 !important;
     white-space: normal !important;
     text-align: center !important;
     justify-content: center !important;
+    border-radius: 14px !important;
+    background: linear-gradient(180deg, rgba(252, 255, 255, 0.96) 0%, rgba(226, 247, 253, 0.92) 100%) !important;
+    border: 1.5px solid rgba(116, 196, 218, 0.58) !important;
+    color: #154d66 !important;
+    box-shadow:
+      0 4px 10px -6px rgba(24, 108, 138, 0.22),
+      inset 0 1.5px 0 #ffffff !important;
+  }
+  .nocturne-tab-btn span,
+  .nocturne-tab-btn svg {
+    color: #154d66 !important;
+  }
+  .nocturne-tab-btn-active {
+    background: linear-gradient(145deg, #32a8c8 0%, #2084ac 65%, #5578c4 100%) !important;
+    border-color: rgba(252, 244, 224, 0.92) !important;
+    color: #f8feff !important;
+    box-shadow:
+      0 8px 18px -8px rgba(29, 134, 174, 0.48),
+      0 0 0 2px rgba(176, 236, 248, 0.68),
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.44) !important;
+    transform: none !important;
+  }
+  .nocturne-tab-btn-active span,
+  .nocturne-tab-btn-active svg {
+    color: #f8feff !important;
   }
   .nocturne-tab-btn-active::before {
-    top: -18px !important;
-    width: 46px !important;
-    height: 22px !important;
+    display: none !important;
+  }
+  .nocturne-feature-card {
+    border-radius: 18px !important;
+    border-top: 3px solid rgba(45, 166, 200, 0.78) !important;
+    background: linear-gradient(160deg, rgba(253, 255, 255, 0.96) 0%, rgba(232, 249, 255, 0.9) 65%, rgba(240, 236, 255, 0.88) 100%) !important;
+    box-shadow:
+      0 10px 22px -14px rgba(26, 118, 148, 0.24),
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.96) !important;
   }
   .nocturne-feature-card::after {
-    width: 52px !important;
-    height: 52px !important;
-    right: 8px !important;
-    top: 50% !important;
-    opacity: 0.32 !important;
+    display: none !important;
   }
   #nocturne_input_container {
     padding-left: 10px !important;
     padding-right: 10px !important;
-    padding-top: 14px !important;
-    padding-bottom: max(20px, env(safe-area-inset-bottom)) !important;
+    padding-top: 12px !important;
+    padding-bottom: max(16px, env(safe-area-inset-bottom)) !important;
   }
   #nocturne_input_box {
-    padding-left: 8px !important;
-    padding-right: 8px !important;
+    margin-top: 0 !important;
+    padding-left: 10px !important;
+    padding-right: 10px !important;
     border-radius: 22px !important;
+    border: 1.5px solid rgba(108, 194, 218, 0.74) !important;
+    box-shadow:
+      0 12px 26px -12px rgba(24, 114, 144, 0.3),
+      0 0 0 3px rgba(206, 242, 252, 0.68),
+      0 0 0 4.5px rgba(226, 206, 250, 0.42),
+      inset 0 2px 0 #ffffff !important;
+  }
+  #nocturne_input_box::before,
+  #nocturne_input_box::after {
+    display: none !important;
   }
 }
 

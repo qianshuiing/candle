@@ -418,7 +418,7 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
               alt=""
               aria-hidden="true"
               referrerPolicy="no-referrer"
-              className="pointer-events-none select-none h-7 w-auto object-contain ml-3 -mb-1.5 relative z-10 drop-shadow-[0_3px_6px_rgba(132,68,36,0.2)]"
+              className="hidden sm:block pointer-events-none select-none h-7 w-auto object-contain ml-3 -mb-1.5 relative z-10 drop-shadow-[0_3px_6px_rgba(132,68,36,0.2)]"
             />
           )}
           {activeSchemeId === HALLOWEEN_SCHEME_ID && (
@@ -427,7 +427,7 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
               alt=""
               aria-hidden="true"
               referrerPolicy="no-referrer"
-              className="pointer-events-none select-none h-9 w-auto object-contain ml-3 -mb-2 relative z-10 drop-shadow-[0_4px_8px_rgba(52,30,96,0.3)]"
+              className="hidden sm:block pointer-events-none select-none h-9 w-auto object-contain ml-3 -mb-2 relative z-10 drop-shadow-[0_4px_8px_rgba(52,30,96,0.3)]"
             />
           )}
           {activeSchemeId === OCEAN_SCHEME_ID && (
@@ -436,11 +436,11 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
               alt=""
               aria-hidden="true"
               referrerPolicy="no-referrer"
-              className="pointer-events-none select-none h-6 w-6 sm:h-7 sm:w-7 object-contain absolute right-1 -top-2.5 sm:-right-2 sm:-top-3 z-10 drop-shadow-[0_3px_6px_rgba(29,144,176,0.28)]"
+              className="hidden sm:block pointer-events-none select-none h-7 w-7 object-contain absolute -right-2 -top-3 z-10 drop-shadow-[0_3px_6px_rgba(29,144,176,0.28)]"
             />
           )}
           <div
-            className="nocturne-tab-group inline-flex flex-wrap items-center gap-1 p-1 rounded-lg border max-w-full w-full sm:w-auto"
+            className="nocturne-tab-group grid grid-cols-2 sm:inline-flex sm:flex-wrap items-center gap-1.5 sm:gap-1 p-1.5 sm:p-1 rounded-xl sm:rounded-lg border max-w-full w-full sm:w-auto"
             style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-brass)' }}
           >
             {(
@@ -472,7 +472,7 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
                   onClick={() => setSubTab(item.id)}
                   className={`nocturne-tab-btn ${
                     isActiveTab ? 'nocturne-tab-btn-active ' : ''
-                  }inline-flex items-center gap-1.5 px-3.5 py-2 text-xs rounded-md transition-colors cursor-pointer`}
+                  }inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 text-xs rounded-md transition-colors cursor-pointer`}
                   style={{
                     backgroundColor: isActiveTab ? 'var(--bg-elevated)' : 'transparent',
                     color: isActiveTab ? 'var(--fg-primary)' : 'var(--fg-muted)',
@@ -559,14 +559,17 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
                 backgroundPosition: 'right center',
               }}
             >
-              <div className="p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
-                <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                  <div className="shrink-0 flex items-center justify-center">
+              <div className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                <div className="flex items-start sm:items-center gap-3.5 min-w-0 flex-1">
+                  <div
+                    className="w-14 h-14 sm:w-[76px] sm:h-[76px] rounded-2xl bg-white/80 border shadow-sm p-1.5 shrink-0 flex items-center justify-center"
+                    style={{ borderColor: 'rgba(176, 148, 222, 0.5)' }}
+                  >
                     <img
                       src={CHRISTMAS_ASSETS.bittenApple}
                       alt="啃了中间的淡紫圣诞平安果"
                       referrerPolicy="no-referrer"
-                      className="w-16 h-16 sm:w-[76px] sm:h-[76px] object-contain drop-shadow-[0_8px_14px_rgba(124,90,182,0.28)] select-none transition-transform duration-300 hover:scale-105 hover:-rotate-3"
+                      className="w-full h-full object-contain drop-shadow-[0_6px_12px_rgba(124,90,182,0.28)] select-none transition-transform duration-300 hover:scale-105 hover:-rotate-3"
                       style={{ filter: 'hue-rotate(-32deg) saturate(0.84)' }}
                     />
                   </div>
@@ -609,7 +612,7 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 shrink-0 w-full sm:w-auto">
                   <button
                     type="button"
                     onClick={() => {
@@ -637,7 +640,7 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
                       }
                       setSubTab('splash');
                     }}
-                    className="nocturne-btn inline-flex items-center gap-1 px-3 py-2 text-xs rounded-full border cursor-pointer"
+                    className="nocturne-btn inline-flex items-center justify-center gap-1 px-3 py-2 text-xs rounded-full border cursor-pointer"
                     style={{
                       borderColor: 'rgba(176, 148, 220, 0.52)',
                       backgroundColor: 'rgba(255, 255, 255, 0.86)',
@@ -650,7 +653,7 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
                   <button
                     type="button"
                     onClick={() => onChange(buildChristmasThemePatch(styleConfig))}
-                    className="nocturne-btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-full cursor-pointer shadow-md"
+                    className="nocturne-btn-primary inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-medium rounded-full cursor-pointer shadow-md"
                     style={{
                       background: 'linear-gradient(135deg, #9d7ad4 0%, #7a55b8 100%)',
                       color: '#fdfbff',
@@ -666,7 +669,7 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
 
               {/* 底部连体姜饼人装饰丝带 */}
               <div
-                className="px-4 py-1.5 border-t flex items-center justify-between gap-3"
+                className="px-4 py-2 sm:py-1.5 border-t flex items-center justify-between gap-3"
                 style={{
                   borderColor: 'rgba(182, 156, 226, 0.34)',
                   backgroundColor: 'rgba(248, 244, 255, 0.66)',
@@ -679,7 +682,7 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
                   src={CHRISTMAS_ASSETS.gingerbreadGarland}
                   alt="连着的姜饼人装饰"
                   referrerPolicy="no-referrer"
-                  className="h-9 w-auto object-contain drop-shadow-[0_3px_6px_rgba(114,82,168,0.18)] shrink-0"
+                  className="hidden sm:block h-9 w-auto object-contain drop-shadow-[0_3px_6px_rgba(114,82,168,0.18)] shrink-0"
                 />
               </div>
             </div>
@@ -697,14 +700,17 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
                 backgroundPosition: 'right center',
               }}
             >
-              <div className="p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
-                <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                  <div className="shrink-0 flex items-center justify-center">
+              <div className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                <div className="flex items-start sm:items-center gap-3.5 min-w-0 flex-1">
+                  <div
+                    className="w-14 h-14 sm:w-[76px] sm:h-[76px] rounded-2xl bg-white/80 border shadow-sm p-1.5 shrink-0 flex items-center justify-center"
+                    style={{ borderColor: 'rgba(154, 122, 212, 0.5)' }}
+                  >
                     <img
                       src={HALLOWEEN_ASSETS.pumpkin}
                       alt="星夜巫踪可爱南瓜"
                       referrerPolicy="no-referrer"
-                      className="w-16 h-16 sm:w-[76px] sm:h-[76px] object-contain drop-shadow-[0_8px_14px_rgba(78,48,132,0.28)] select-none transition-transform duration-300 hover:scale-105 hover:-rotate-3"
+                      className="w-full h-full object-contain drop-shadow-[0_6px_12px_rgba(78,48,132,0.28)] select-none transition-transform duration-300 hover:scale-105 hover:-rotate-3"
                     />
                   </div>
                   <div className="min-w-0">
@@ -746,7 +752,7 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 shrink-0 w-full sm:w-auto">
                   <button
                     type="button"
                     onClick={() => {
@@ -774,7 +780,7 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
                       }
                       setSubTab('splash');
                     }}
-                    className="nocturne-btn inline-flex items-center gap-1 px-3 py-2 text-xs rounded-full border cursor-pointer"
+                    className="nocturne-btn inline-flex items-center justify-center gap-1 px-3 py-2 text-xs rounded-full border cursor-pointer"
                     style={{
                       borderColor: 'rgba(184, 134, 53, 0.48)',
                       backgroundColor: 'rgba(255, 255, 255, 0.86)',
@@ -787,7 +793,7 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
                   <button
                     type="button"
                     onClick={() => onChange(buildHalloweenThemePatch(styleConfig))}
-                    className="nocturne-btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-full cursor-pointer shadow-md"
+                    className="nocturne-btn-primary inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-medium rounded-full cursor-pointer shadow-md"
                     style={{
                       background: 'linear-gradient(135deg, #8662d6 0%, #5838a4 100%)',
                       color: '#fff8ee',
@@ -803,7 +809,7 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
 
               {/* 底部可爱黑猫装饰丝带 */}
               <div
-                className="px-4 py-1.5 border-t flex items-center justify-between gap-3"
+                className="px-4 py-2 sm:py-1.5 border-t flex items-center justify-between gap-3"
                 style={{
                   borderColor: 'rgba(164, 134, 214, 0.34)',
                   backgroundColor: 'rgba(246, 240, 255, 0.66)',
@@ -816,7 +822,7 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
                   src={HALLOWEEN_ASSETS.blackCats}
                   alt="可爱黑猫装饰"
                   referrerPolicy="no-referrer"
-                  className="h-9 w-auto object-contain drop-shadow-[0_3px_6px_rgba(52,30,96,0.22)] shrink-0"
+                  className="hidden sm:block h-9 w-auto object-contain drop-shadow-[0_3px_6px_rgba(52,30,96,0.22)] shrink-0"
                 />
               </div>
             </div>
@@ -834,14 +840,17 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
                 backgroundPosition: 'right center',
               }}
             >
-              <div className="p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
-                <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                  <div className="shrink-0 flex items-center justify-center">
+              <div className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                <div className="flex items-start sm:items-center gap-3.5 min-w-0 flex-1">
+                  <div
+                    className="w-14 h-14 sm:w-[76px] sm:h-[76px] rounded-2xl bg-white/80 border shadow-sm p-1.5 shrink-0 flex items-center justify-center"
+                    style={{ borderColor: 'rgba(112, 198, 220, 0.5)' }}
+                  >
                     <img
                       src={OCEAN_ASSETS.bubble}
                       alt="碧海汐梦虹彩水泡"
                       referrerPolicy="no-referrer"
-                      className="w-16 h-16 sm:w-[76px] sm:h-[76px] object-contain drop-shadow-[0_8px_14px_rgba(29,144,176,0.26)] select-none transition-transform duration-300 hover:scale-105 hover:-rotate-3"
+                      className="w-full h-full object-contain drop-shadow-[0_6px_12px_rgba(29,144,176,0.26)] select-none transition-transform duration-300 hover:scale-105 hover:-rotate-3"
                     />
                   </div>
                   <div className="min-w-0">
@@ -883,7 +892,7 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 shrink-0 w-full sm:w-auto">
                   <button
                     type="button"
                     onClick={() => {
@@ -911,7 +920,7 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
                       }
                       setSubTab('splash');
                     }}
-                    className="nocturne-btn inline-flex items-center gap-1 px-3 py-2 text-xs rounded-full border cursor-pointer"
+                    className="nocturne-btn inline-flex items-center justify-center gap-1 px-3 py-2 text-xs rounded-full border cursor-pointer"
                     style={{
                       borderColor: 'rgba(110, 196, 220, 0.56)',
                       backgroundColor: 'rgba(255, 255, 255, 0.88)',
@@ -924,7 +933,7 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
                   <button
                     type="button"
                     onClick={() => onChange(buildOceanThemePatch(styleConfig))}
-                    className="nocturne-btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-full cursor-pointer shadow-md"
+                    className="nocturne-btn-primary inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-medium rounded-full cursor-pointer shadow-md"
                     style={{
                       background: 'linear-gradient(135deg, #32a8c8 0%, #1d86ab 100%)',
                       color: '#f8feff',
@@ -940,7 +949,7 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
 
               {/* 底部侧躺美人鱼装饰丝带 */}
               <div
-                className="px-4 py-1.5 border-t flex items-center justify-between gap-3"
+                className="px-4 py-2 sm:py-1.5 border-t flex items-center justify-between gap-3"
                 style={{
                   borderColor: 'rgba(124, 202, 224, 0.34)',
                   backgroundColor: 'rgba(242, 252, 255, 0.68)',
@@ -953,7 +962,7 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
                   src={OCEAN_ASSETS.mermaid}
                   alt="侧躺美人鱼装饰"
                   referrerPolicy="no-referrer"
-                  className="h-9 w-auto object-contain drop-shadow-[0_3px_6px_rgba(24,108,138,0.22)] shrink-0"
+                  className="hidden sm:block h-9 w-auto object-contain drop-shadow-[0_3px_6px_rgba(24,108,138,0.22)] shrink-0"
                 />
               </div>
             </div>

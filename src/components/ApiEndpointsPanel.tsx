@@ -833,12 +833,20 @@ export function ApiEndpointsPanel({
           )}
 
           {activeEndpoint.lastTestMessage && (
-            <p
-              className="text-xs"
-              style={{ color: activeEndpoint.lastTestOk ? 'var(--success)' : 'var(--danger)' }}
+            <div
+              className="rounded-lg border px-3.5 py-2.5 text-xs leading-relaxed break-words"
+              style={{
+                borderColor: activeEndpoint.lastTestOk
+                  ? 'rgba(139, 184, 147, 0.45)'
+                  : 'rgba(217, 107, 107, 0.45)',
+                backgroundColor: activeEndpoint.lastTestOk
+                  ? 'rgba(53, 94, 59, 0.08)'
+                  : 'rgba(158, 42, 43, 0.08)',
+                color: activeEndpoint.lastTestOk ? 'var(--success)' : 'var(--danger)',
+              }}
             >
               最近测试：{activeEndpoint.lastTestMessage}
-            </p>
+            </div>
           )}
 
           <div

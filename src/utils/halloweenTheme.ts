@@ -9,7 +9,7 @@ import type { GlobalCssScheme, GlobalStyleConfig } from '../types/nocturne';
 
 export const HALLOWEEN_SCHEME_ID = 'gcss-halloween-witch-cute';
 export const HALLOWEEN_SCHEME_NAME = '星夜巫踪 · 幻梦万圣';
-export const HALLOWEEN_CSS_MARKER = 'halloween-v3-full-witch-mobile';
+export const HALLOWEEN_CSS_MARKER = 'halloween-v4-witch-mobile-cards';
 
 export const HALLOWEEN_ASSETS = {
   chatBg: halloweenChatBg,
@@ -48,17 +48,16 @@ export function buildHalloweenGlobalCss(): string {
   --bubble-user-shadow: 0 12px 26px -14px rgba(118, 84, 196, 0.28), inset 0 1.5px 0 rgba(255, 255, 255, 0.9);
 }
 
-/* 顶部固定导航栏：整片星空底幕 + 完整可见的骑扫帚女巫剪影与流光星尾 */
+/* 顶部固定导航栏：手机端呈现清透星空底幕，桌面端叠加完整骑扫帚女巫剪影与流光星尾 */
 #nocturne_app_header {
   position: sticky;
   background-color: #251946 !important;
   background-image:
     linear-gradient(90deg, rgba(28, 18, 56, 0.56) 0%, rgba(36, 24, 70, 0.24) 44%, rgba(28, 18, 56, 0.08) 100%),
-    url("${halloweenWitchNavFull}"),
     url("${halloweenStarrySkyStrip}") !important;
-  background-size: cover, auto 86%, cover !important;
-  background-position: center, right 64px center, center !important;
-  background-repeat: no-repeat, no-repeat, no-repeat !important;
+  background-size: cover, cover !important;
+  background-position: center, center !important;
+  background-repeat: no-repeat, no-repeat !important;
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   border-bottom: none !important;
@@ -67,8 +66,13 @@ export function buildHalloweenGlobalCss(): string {
 
 @media (min-width: 640px) {
   #nocturne_app_header {
+    background-image:
+      linear-gradient(90deg, rgba(28, 18, 56, 0.56) 0%, rgba(36, 24, 70, 0.24) 44%, rgba(28, 18, 56, 0.08) 100%),
+      url("${halloweenWitchNavFull}"),
+      url("${halloweenStarrySkyStrip}") !important;
     background-size: cover, auto 100%, cover !important;
     background-position: center, right 10% center, center !important;
+    background-repeat: no-repeat, no-repeat, no-repeat !important;
   }
 }
 
@@ -645,48 +649,84 @@ input[type="checkbox"]:checked::before {
 @media (max-width: 639px) {
   .nocturne-tab-group {
     max-width: 100%;
-    padding: 12px 7px 7px !important;
-    column-gap: 6px !important;
-    row-gap: 14px !important;
+    padding: 8px !important;
+    gap: 8px !important;
     border-radius: 18px !important;
+    border-style: solid !important;
+    border-color: rgba(154, 122, 212, 0.56) !important;
+    box-shadow:
+      0 8px 20px -12px rgba(68, 42, 118, 0.28),
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.94) !important;
   }
   .nocturne-tab-btn {
-    padding: 6px 8px !important;
-    font-size: 11px !important;
+    min-height: 44px;
+    padding: 8px 10px !important;
+    font-size: 12px !important;
     line-height: 1.25 !important;
     white-space: normal !important;
     text-align: center !important;
     justify-content: center !important;
-    border-radius: 13px !important;
+    border-radius: 14px !important;
+    background: linear-gradient(180deg, rgba(255, 253, 255, 0.95) 0%, rgba(242, 234, 255, 0.92) 100%) !important;
+    border: 1.5px solid rgba(164, 134, 214, 0.58) !important;
+    color: #3a2264 !important;
+    box-shadow:
+      0 4px 10px -6px rgba(68, 42, 118, 0.24),
+      inset 0 1.5px 0 #ffffff !important;
   }
-  .nocturne-tab-btn::before {
-    top: -6.5px;
-    left: 9px;
-    width: 10px;
-    height: 9px;
+  .nocturne-tab-btn span,
+  .nocturne-tab-btn svg {
+    color: #3a2264 !important;
   }
+  .nocturne-tab-btn-active {
+    background: linear-gradient(145deg, #7f5ace 0%, #4e3190 100%) !important;
+    border-color: rgba(252, 224, 160, 0.9) !important;
+    color: #fffaf0 !important;
+    box-shadow:
+      0 8px 18px -8px rgba(96, 62, 176, 0.52),
+      0 0 0 2px rgba(246, 212, 142, 0.58),
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.4) !important;
+    transform: none !important;
+  }
+  .nocturne-tab-btn-active span,
+  .nocturne-tab-btn-active svg {
+    color: #fffaf0 !important;
+  }
+  .nocturne-tab-btn::before,
   .nocturne-tab-btn::after {
-    top: -6.5px;
-    right: 9px;
-    width: 10px;
-    height: 9px;
+    display: none !important;
+  }
+  .nocturne-feature-card {
+    border-radius: 18px !important;
+    border-top: 3px solid rgba(132, 94, 208, 0.78) !important;
+    background: linear-gradient(160deg, rgba(254, 252, 255, 0.96) 0%, rgba(244, 236, 255, 0.9) 65%, rgba(255, 245, 232, 0.9) 100%) !important;
+    box-shadow:
+      0 10px 22px -14px rgba(72, 44, 124, 0.28),
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.96) !important;
   }
   .nocturne-feature-card::after {
-    width: 52px !important;
-    height: 50px !important;
-    right: 8px !important;
-    top: 50% !important;
-    opacity: 0.28 !important;
+    display: none !important;
   }
   #nocturne_input_container {
     padding-left: 10px !important;
     padding-right: 10px !important;
-    padding-top: 16px !important;
+    padding-top: 12px !important;
   }
   #nocturne_input_box {
-    padding-left: 8px !important;
-    padding-right: 8px !important;
+    margin-top: 0 !important;
+    padding-left: 10px !important;
+    padding-right: 10px !important;
     border-radius: 22px !important;
+    border: 1.5px solid rgba(154, 120, 214, 0.72) !important;
+    box-shadow:
+      0 12px 26px -12px rgba(68, 42, 118, 0.34),
+      0 0 0 3px rgba(232, 216, 255, 0.62),
+      0 0 0 4.5px rgba(234, 194, 128, 0.44),
+      inset 0 2px 0 #ffffff !important;
+  }
+  #nocturne_input_box::before,
+  #nocturne_input_box::after {
+    display: none !important;
   }
 }
 
