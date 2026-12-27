@@ -126,8 +126,8 @@ const CHAT_SNIPPETS: Array<{ label: string; css: string }> = [
     css: `\n/* 底部输入框悬浮立体玻璃底座 */\n#nocturne_input_box {\n  border-radius: 20px;\n  backdrop-filter: blur(16px);\n  -webkit-backdrop-filter: blur(16px);\n  box-shadow:\n    0 18px 36px -16px rgba(0, 0, 0, 0.62),\n    inset 0 1.5px 0 rgba(255, 255, 255, 0.24),\n    inset 0 -6px 16px -10px rgba(0, 0, 0, 0.3);\n}\n#nocturne_input_box:focus-within {\n  transform: translateY(-1px);\n  box-shadow:\n    0 22px 42px -16px rgba(0, 0, 0, 0.7),\n    0 0 22px -8px var(--accent),\n    inset 0 1.5px 0 rgba(255, 255, 255, 0.32);\n}\n`,
   },
   {
-    label: '立体头像框',
-    css: `\n/* 聊天顶栏与消息头像立体发光框（透明立绘带轮廓阴影） */\n.nocturne-avatar-3d,\n.nocturne-chat-avatar,\n.nocturne-message-avatar {\n  border: 1.5px solid var(--brass) !important;\n  box-shadow:\n    0 8px 18px -6px rgba(0, 0, 0, 0.62),\n    0 0 0 2.5px var(--brass-glow),\n    inset 0 1px 0 rgba(255, 255, 255, 0.35);\n}\n.nocturne-avatar-cutout {\n  filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.58)) drop-shadow(0 0 8px var(--brass-glow));\n  transform: translateY(-4%) scale(1.12);\n}\n`,
+    label: '纯 CSS 立体头像框',
+    css: `\n/* 纯 CSS 渐变双环头像框（手机与桌面全尺寸自适应，不依赖贴图） */\n.nocturne-avatar-3d,\n.nocturne-chat-avatar,\n.nocturne-message-avatar {\n  border: 2px solid transparent !important;\n  background:\n    linear-gradient(var(--bg-elevated), var(--bg-elevated)) padding-box,\n    conic-gradient(from 35deg, var(--brass) 0deg, var(--accent) 110deg, #fff6e0 190deg, var(--brass) 280deg, var(--accent) 360deg) border-box !important;\n  box-shadow:\n    0 0 0 1.5px var(--brass-glow),\n    0 0 0 3px rgba(255, 255, 255, 0.14),\n    0 6px 16px -6px rgba(0, 0, 0, 0.52) !important;\n}\n.nocturne-avatar-cutout {\n  filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.52)) drop-shadow(0 0 8px var(--brass-glow));\n  transform: translateY(-4%) scale(1.1);\n}\n`,
   },
 ];
 
@@ -461,7 +461,8 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
                       (s) =>
                         s.id !== CHRISTMAS_SCHEME_ID &&
                         s.id !== HALLOWEEN_SCHEME_ID &&
-                        s.id !== OCEAN_SCHEME_ID
+                        s.id !== OCEAN_SCHEME_ID &&
+                        s.id !== 'gcss-dragon-remake-ink'
                     ).length + 3
                   : 0;
               const isActiveTab = subTab === item.id;
@@ -980,7 +981,8 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
                       (s) =>
                         s.id !== CHRISTMAS_SCHEME_ID &&
                         s.id !== HALLOWEEN_SCHEME_ID &&
-                        s.id !== OCEAN_SCHEME_ID
+                        s.id !== OCEAN_SCHEME_ID &&
+                        s.id !== 'gcss-dragon-remake-ink'
                     ).length
                   }
                   ）
@@ -1009,7 +1011,8 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash }: ThemePanel
                 (s) =>
                   s.id !== CHRISTMAS_SCHEME_ID &&
                   s.id !== HALLOWEEN_SCHEME_ID &&
-                  s.id !== OCEAN_SCHEME_ID
+                  s.id !== OCEAN_SCHEME_ID &&
+                  s.id !== 'gcss-dragon-remake-ink'
               );
               if (userPacks.length === 0) {
                 return (

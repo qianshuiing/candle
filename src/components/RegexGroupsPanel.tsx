@@ -5,12 +5,13 @@ import {
   Download,
   Plus,
   Regex,
+  Smartphone,
   Trash2,
   Upload,
 } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { DEFAULT_STATUS_TEMPLATE } from '../data/defaults';
-import type { RegexGroup, RegexRule, ThemeMode } from '../types/nocturne';
+import type { CharacterCard, RegexGroup, RegexRule, ThemeMode } from '../types/nocturne';
 import { applyRegexRules } from '../utils/parser';
 import { downloadJsonFile, generateId } from '../utils/storage';
 import { exportRegexGroupToTavern, importRegexGroupFromJson } from '../utils/tavernAssets';
@@ -19,19 +20,25 @@ import { RichMessageView } from './RichMessageView';
 interface RegexGroupsPanelProps {
   groups: RegexGroup[];
   rules: RegexRule[];
+  characters?: CharacterCard[];
   userName: string;
   theme: ThemeMode;
   onChange: (groups: RegexGroup[], rules: RegexRule[]) => void;
+  onUpdateCharacterRules?: (charId: string, nextRules: RegexRule[]) => void;
 }
 
 export function RegexGroupsPanel({
   groups,
   rules,
+  characters = [],
   userName,
   theme,
   onChange,
+  onUpdateCharacterRules,
 }: RegexGroupsPanelProps) {
+  const [section, setSection] = useState<'global' | 'cards'>('global');
   const [activeGroupId, setActiveGroupId] = useState<string>('');
+  const [activeCharId, setActiveCharId] = useState<string>('');
   const [notice, setNotice] = useState('');
   const [regexTestInput, setRegexTestInput] = useState(
     '[状态|静谧 · 倾听|夜游馆 · 长桌|88%]\n\n[信笺|测试密笺|愿今夜烛火温暖你的眉梢。]'
@@ -132,14 +139,488 @@ export function RegexGroupsPanel({
     onChange(groups, [copied, ...rules]);
   };
 
+  const cardsWithRegex = useMemo(
+    () => characters.filter((c) => Array.isArray(c.regexRules) && c.regexRules.length > 0),
+    [characters]
+  );
+  const totalCardRules = useMemo(
+    () => cardsWithRegex.reduce((sum, c) => sum + (c.regexRules?.length || 0), 0),
+    [cardsWithRegex]
+  );
+  const selectedChar = useMemo(
+    () => characters.find((c) => c.id === activeCharId) || null,
+    [characters, activeCharId]
+  );
+  const selectedCharRules = selectedChar?.regexRules || [];
+  const cardTestResult = useMemo(
+    () => applyRegexRules(regexTestInput, selectedCharRules, 'display'),
+    [regexTestInput, selectedCharRules]
+  );
+
+  const renderSectionTabs = () => (
+    <div
+      className="nocturne-tab-group inline-flex flex-wrap items-center gap-1 p-1 rounded-lg border w-fit"
+      style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-brass)' }}
+    >
+      <button
+        type="button"
+        onClick={() => {
+          setSection('global');
+          setActiveCharId('');
+        }}
+        className={`nocturne-tab-btn ${
+          section === 'global' ? 'nocturne-tab-btn-active ' : ''
+        }px-3.5 py-1.5 text-xs rounded-md transition-colors cursor-pointer whitespace-nowrap`}
+        style={{
+          backgroundColor: section === 'global' ? 'var(--bg-elevated)' : 'transparent',
+          color: section === 'global' ? 'var(--fg-primary)' : 'var(--fg-muted)',
+        }}
+      >
+        全局正则组 · {groups.length}
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          setSection('cards');
+          setActiveGroupId('');
+        }}
+        className={`nocturne-tab-btn ${
+          section === 'cards' ? 'nocturne-tab-btn-active ' : ''
+        }px-3.5 py-1.5 text-xs rounded-md transition-colors cursor-pointer whitespace-nowrap`}
+        style={{
+          backgroundColor: section === 'cards' ? 'var(--bg-elevated)' : 'transparent',
+          color: section === 'cards' ? 'var(--fg-primary)' : 'var(--fg-muted)',
+        }}
+      >
+        酒馆卡内置正则 · {cardsWithRegex.length} 卡 / {totalCardRules} 条
+      </button>
+    </div>
+  );
+
+  // ==================== 专区二：酒馆角色卡内置正则 ====================
+  if (section === 'cards') {
+    if (selectedChar) {
+      const updateCharRules = (next: RegexRule[]) => {
+        onUpdateCharacterRules?.(selectedChar.id, next);
+      };
+      return (
+        <div className="flex flex-col gap-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => setActiveCharId('')}
+                className="nocturne-btn inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border cursor-pointer shrink-0"
+                style={{
+                  borderColor: 'var(--border-brass)',
+                  backgroundColor: 'var(--bg-surface)',
+                  color: 'var(--fg-primary)',
+                }}
+              >
+                <ArrowLeft size={13} />
+                <span>返回角色卡列表</span>
+              </button>
+              <div className="min-w-0">
+                <h2 className="font-display text-base font-semibold truncate" style={{ color: 'var(--fg-primary)' }}>
+                  {selectedChar.name} · 内置正则
+                </h2>
+                <p className="text-[11px] font-mono-code" style={{ color: 'var(--fg-muted)' }}>
+                  {selectedCharRules.filter((r) => r.enabled).length}/{selectedCharRules.length} 条启用 · 仅作用于该角色卡
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const dummyGroup: RegexGroup = {
+                    id: `card-${selectedChar.id}`,
+                    name: `${selectedChar.name}-内置正则`,
+                    description: '来自角色卡内置 regex_scripts',
+                    enabled: true,
+                    updatedAt: new Date().toISOString(),
+                  };
+                  downloadJsonFile(
+                    `tavern-regex-${selectedChar.name}.json`,
+                    exportRegexGroupToTavern(dummyGroup, selectedCharRules)
+                  );
+                  setNotice(`已导出「${selectedChar.name}」内置正则 JSON。`);
+                }}
+                className="nocturne-btn inline-flex items-center gap-1 px-3 py-1.5 text-xs rounded-lg border cursor-pointer"
+                style={{
+                  borderColor: 'var(--border-brass)',
+                  backgroundColor: 'var(--bg-surface)',
+                  color: 'var(--fg-secondary)',
+                }}
+              >
+                <Download size={13} />
+                <span>导出酒馆 JSON</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const nextRule: RegexRule = {
+                    id: generateId('cregex'),
+                    name: '新内置正则',
+                    pattern: '<phone>([\\s\\S]*?)</phone>',
+                    flags: 'gi',
+                    replacement: '$1',
+                    scope: 'display',
+                    enabled: true,
+                    description: '仅作用于当前角色卡',
+                  };
+                  updateCharRules([nextRule, ...selectedCharRules]);
+                }}
+                className="nocturne-btn-primary inline-flex items-center gap-1 px-3.5 py-1.5 text-xs font-medium rounded-lg cursor-pointer"
+                style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
+              >
+                <Plus size={13} />
+                <span>新增规则</span>
+              </button>
+            </div>
+          </div>
+
+          {notice && (
+            <div
+              className="px-4 py-2.5 rounded-lg text-xs border flex items-center justify-between gap-2"
+              style={{
+                backgroundColor: 'var(--bg-elevated)',
+                borderColor: 'var(--border-brass)',
+                color: 'var(--fg-secondary)',
+              }}
+            >
+              <span>{notice}</span>
+              <button type="button" onClick={() => setNotice('')} className="underline cursor-pointer" style={{ color: 'var(--brass)' }}>
+                关闭
+              </button>
+            </div>
+          )}
+
+          {/* 实时渲染测试 */}
+          <div className="nocturne-panel rounded-xl p-4 sm:p-5 flex flex-col gap-3">
+            <h3 className="font-display text-sm font-semibold" style={{ color: 'var(--fg-primary)' }}>
+              角色卡内置规则实时渲染测试
+            </h3>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div>
+                <textarea
+                  rows={5}
+                  value={regexTestInput}
+                  onChange={(e) => setRegexTestInput(e.target.value)}
+                  className="w-full px-3 py-2 text-xs font-mono-code rounded-lg border outline-none"
+                  style={{
+                    backgroundColor: 'var(--bg-input)',
+                    borderColor: 'var(--border-brass)',
+                    color: 'var(--fg-primary)',
+                  }}
+                />
+                {cardTestResult.errors.length > 0 && (
+                  <p className="text-[11px] mt-1.5" style={{ color: 'var(--danger)' }}>
+                    语法异常：{cardTestResult.errors.map((e) => `${e.ruleName}(${e.message})`).join('；')}
+                  </p>
+                )}
+              </div>
+              <div
+                className="rounded-lg p-3 border overflow-x-auto"
+                style={{ borderColor: 'var(--border-brass)', backgroundColor: 'var(--bg-elevated)' }}
+              >
+                <RichMessageView
+                  content={regexTestInput}
+                  role="assistant"
+                  userName={userName}
+                  charName={selectedChar.name}
+                  regexRules={selectedCharRules}
+                  theme={theme}
+                  allowSourceToggle
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-4">
+            {selectedCharRules.map((rule) => {
+              const patchRule = (patch: Partial<RegexRule>) =>
+                updateCharRules(
+                  selectedCharRules.map((r) => (r.id === rule.id ? { ...r, ...patch } : r))
+                );
+              return (
+                <div key={rule.id} className="nocturne-panel rounded-xl p-5 flex flex-col gap-3">
+                  <div
+                    className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b"
+                    style={{ borderColor: 'var(--border-brass)' }}
+                  >
+                    <div className="flex items-center gap-2.5 flex-1 min-w-[180px]">
+                      <input
+                        type="checkbox"
+                        checked={rule.enabled}
+                        onChange={(e) => patchRule({ enabled: e.target.checked })}
+                        className="accent-[#c9a26b] w-4 h-4"
+                      />
+                      <input
+                        type="text"
+                        value={rule.name}
+                        onChange={(e) => patchRule({ name: e.target.value })}
+                        className="font-display text-sm font-semibold bg-transparent outline-none flex-1"
+                        style={{ color: 'var(--fg-primary)' }}
+                      />
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <select
+                        value={rule.scope}
+                        onChange={(e) => patchRule({ scope: e.target.value as 'display' | 'prompt' })}
+                        className="px-2.5 py-1 text-xs rounded border outline-none"
+                        style={{
+                          backgroundColor: 'var(--bg-input)',
+                          borderColor: 'var(--border-brass)',
+                          color: 'var(--fg-primary)',
+                        }}
+                      >
+                        <option value="display">仅显示渲染</option>
+                        <option value="prompt">仅发送改写</option>
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateCharRules([
+                            { ...rule, id: generateId('cregex'), name: `${rule.name}（副本）` },
+                            ...selectedCharRules,
+                          ])
+                        }
+                        className="p-1.5 cursor-pointer"
+                        style={{ color: 'var(--brass)' }}
+                        title="复制规则"
+                      >
+                        <Copy size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateCharRules(selectedCharRules.filter((r) => r.id !== rule.id))
+                        }
+                        className="p-1.5 cursor-pointer"
+                        style={{ color: 'var(--danger)' }}
+                        title="删除规则"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                    <div className="sm:col-span-3">
+                      <label className="block text-[11px] mb-1" style={{ color: 'var(--fg-muted)' }}>
+                        匹配正则（Pattern）
+                      </label>
+                      <input
+                        type="text"
+                        value={rule.pattern}
+                        onChange={(e) => patchRule({ pattern: e.target.value })}
+                        className="w-full px-3 py-1.5 text-xs font-mono-code rounded-lg border outline-none"
+                        style={{
+                          backgroundColor: 'var(--bg-input)',
+                          borderColor: 'var(--border-brass)',
+                          color: 'var(--fg-primary)',
+                        }}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] mb-1" style={{ color: 'var(--fg-muted)' }}>
+                        修饰符
+                      </label>
+                      <input
+                        type="text"
+                        value={rule.flags}
+                        onChange={(e) => patchRule({ flags: e.target.value })}
+                        className="w-full px-3 py-1.5 text-xs font-mono-code rounded-lg border outline-none"
+                        style={{
+                          backgroundColor: 'var(--bg-input)',
+                          borderColor: 'var(--border-brass)',
+                          color: 'var(--fg-primary)',
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] mb-1" style={{ color: 'var(--fg-muted)' }}>
+                      裁剪词（trimStrings，每行一条，可选）
+                    </label>
+                    <input
+                      type="text"
+                      value={(rule.trimStrings || []).join(' | ')}
+                      onChange={(e) =>
+                        patchRule({
+                          trimStrings: e.target.value
+                            .split('|')
+                            .map((s) => s.trim())
+                            .filter(Boolean),
+                        })
+                      }
+                      placeholder="多条用 | 分隔，例如：<phone> | </phone>"
+                      className="w-full px-3 py-1.5 text-xs font-mono-code rounded-lg border outline-none"
+                      style={{
+                        backgroundColor: 'var(--bg-input)',
+                        borderColor: 'var(--border-brass)',
+                        color: 'var(--fg-primary)',
+                      }}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] mb-1" style={{ color: 'var(--fg-muted)' }}>
+                      替换为（支持 $1、$2、{'{{match}}'}、HTML/CSS 与小手机内联脚本）
+                    </label>
+                    <textarea
+                      rows={5}
+                      value={rule.replacement}
+                      onChange={(e) => patchRule({ replacement: e.target.value })}
+                      className="w-full px-3 py-2 text-xs font-mono-code rounded-lg border outline-none resize-y"
+                      style={{
+                        backgroundColor: 'var(--bg-input)',
+                        borderColor: 'var(--border-brass)',
+                        color: 'var(--fg-primary)',
+                      }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div className="flex flex-col gap-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {renderSectionTabs()}
+          <p className="text-xs" style={{ color: 'var(--fg-secondary)' }}>
+            集中管理导入酒馆角色卡时自带的 regex_scripts（含小手机与状态栏脚本），仅作用于对应角色卡。
+          </p>
+        </div>
+
+        {cardsWithRegex.length === 0 ? (
+          <div
+            className="nocturne-panel rounded-xl border border-dashed p-8 text-center flex flex-col items-center gap-2"
+            style={{ borderColor: 'var(--border-brass)', backgroundColor: 'var(--bg-surface)' }}
+          >
+            <Smartphone size={22} style={{ color: 'var(--brass)', opacity: 0.78 }} />
+            <p className="text-sm font-medium" style={{ color: 'var(--fg-primary)' }}>
+              暂未检测到带内置正则的角色卡
+            </p>
+            <p className="text-xs max-w-md" style={{ color: 'var(--fg-muted)' }}>
+              导入包含 regex_scripts 或内置小手机正则的酒馆 PNG / JSON 角色卡后，会自动汇总到这里方便单独开关与编辑。
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {cardsWithRegex.map((card) => {
+              const cardRules = card.regexRules || [];
+              const enabledCount = cardRules.filter((r) => r.enabled).length;
+              const hasPhone = card.phoneDetection && card.phoneDetection.mode !== 'none';
+              return (
+                <div
+                  key={card.id}
+                  className="nocturne-panel nocturne-feature-card relative overflow-hidden rounded-xl p-5 flex flex-col justify-between gap-4"
+                >
+                  <div className="flex items-start gap-3 min-w-0">
+                    {card.avatarUrl ? (
+                      <img
+                        src={card.avatarUrl}
+                        alt={card.name}
+                        referrerPolicy="no-referrer"
+                        className="w-11 h-11 rounded-lg object-cover object-top border shrink-0"
+                        style={{ borderColor: 'var(--border-brass)' }}
+                      />
+                    ) : (
+                      <div
+                        className="w-11 h-11 rounded-lg border flex items-center justify-center font-display text-sm shrink-0"
+                        style={{
+                          backgroundColor: 'var(--brass-glow)',
+                          borderColor: 'var(--border-brass)',
+                          color: 'var(--brass)',
+                        }}
+                      >
+                        {card.name.slice(0, 1)}
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <h3 className="font-display text-base font-semibold truncate" style={{ color: 'var(--fg-primary)' }}>
+                        {card.name}
+                      </h3>
+                      <p className="text-[11px] font-mono-code mt-0.5" style={{ color: 'var(--fg-muted)' }}>
+                        {enabledCount}/{cardRules.length} 条启用
+                        {hasPhone ? ' · 含小手机' : ''}
+                      </p>
+                    </div>
+                  </div>
+
+                  <p className="text-xs line-clamp-2 leading-relaxed" style={{ color: 'var(--fg-secondary)' }}>
+                    {cardRules
+                      .slice(0, 3)
+                      .map((r) => r.name)
+                      .join(' · ')}
+                    {cardRules.length > 3 ? ` 等 ${cardRules.length} 条规则` : ''}
+                  </p>
+
+                  <div
+                    className="pt-3 border-t flex items-center justify-between gap-2"
+                    style={{ borderColor: 'var(--border-brass)' }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const dummyGroup: RegexGroup = {
+                          id: `card-${card.id}`,
+                          name: `${card.name}-内置正则`,
+                          description: '来自角色卡内置 regex_scripts',
+                          enabled: true,
+                          updatedAt: new Date().toISOString(),
+                        };
+                        downloadJsonFile(
+                          `tavern-regex-${card.name}.json`,
+                          exportRegexGroupToTavern(dummyGroup, cardRules)
+                        );
+                        setNotice(`已导出「${card.name}」内置正则 JSON。`);
+                      }}
+                      className="px-2.5 py-1 text-[11px] rounded border inline-flex items-center gap-1 cursor-pointer"
+                      style={{ borderColor: 'var(--border-brass)', color: 'var(--fg-secondary)' }}
+                    >
+                      <Download size={12} />
+                      <span>导出</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setActiveCharId(card.id)}
+                      className="inline-flex items-center gap-1 text-xs font-medium cursor-pointer"
+                      style={{ color: 'var(--brass)' }}
+                    >
+                      <span>管理内置正则</span>
+                      <ArrowRight size={13} />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   // ==================== 视图一：正则组卡片总览 ====================
   if (!selectedGroup) {
     return (
       <div className="flex flex-col gap-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-xs" style={{ color: 'var(--fg-secondary)' }}>
-            按「正则组 → 多条正则规则」分类管理，支持酒馆 regex_scripts（单条或批量）导入导出。
-          </p>
+          <div className="flex flex-col gap-2">
+            {renderSectionTabs()}
+            <p className="text-xs" style={{ color: 'var(--fg-secondary)' }}>
+              按「正则组 → 多条正则规则」分类管理，支持酒馆 regex_scripts（单条或批量）导入导出。
+            </p>
+          </div>
           <div
             className="nocturne-tab-group inline-flex flex-wrap items-center gap-1.5 p-1 rounded-lg border"
             style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-brass)' }}

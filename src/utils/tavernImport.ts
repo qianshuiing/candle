@@ -277,8 +277,19 @@ function extractTavernRegexRules(data: Record<string, unknown>): RegexRule[] {
     if (!findRegex.trim()) continue;
     const { pattern, flags } = parseRegexLiteral(findRegex);
     const placement = Array.isArray(rec.placement) ? rec.placement.map(Number) : [];
-    const scope: 'display' | 'prompt' =
-      placement.length === 1 && placement[0] === 1 ? 'prompt' : 'display';
+    const markdownOnly = Boolean(rec.markdownOnly);
+    const promptOnly = Boolean(rec.promptOnly);
+    const scope: 'display' | 'prompt' = promptOnly
+      ? 'prompt'
+      : markdownOnly
+      ? 'display'
+      : placement.length === 1 && placement[0] === 1
+      ? 'prompt'
+      : 'display';
+
+    const trimStrings = Array.isArray(rec.trimStrings)
+      ? rec.trimStrings.map((s) => String(s || '')).filter(Boolean)
+      : undefined;
 
     rules.push({
       id: generateId('cregex'),
@@ -292,6 +303,7 @@ function extractTavernRegexRules(data: Record<string, unknown>): RegexRule[] {
       scope,
       enabled: !rec.disabled,
       description: '由酒馆角色卡内嵌正则脚本自动转换',
+      ...(trimStrings && trimStrings.length > 0 ? { trimStrings } : {}),
     });
   }
   return rules;

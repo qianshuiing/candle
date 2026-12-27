@@ -456,7 +456,11 @@ export default function App() {
   const isHalloweenActive = db.styleConfig.activeGlobalCssSchemeId === HALLOWEEN_SCHEME_ID;
   const isOceanActive = db.styleConfig.activeGlobalCssSchemeId === OCEAN_SCHEME_ID;
   const activeGlobalCssRaw = (() => {
-    if (!db.styleConfig.activeGlobalCssSchemeId || !Array.isArray(db.styleConfig.globalCssSchemes)) {
+    if (
+      !db.styleConfig.activeGlobalCssSchemeId ||
+      db.styleConfig.activeGlobalCssSchemeId === 'gcss-dragon-remake-ink' ||
+      !Array.isArray(db.styleConfig.globalCssSchemes)
+    ) {
       return '';
     }
     const found = db.styleConfig.globalCssSchemes.find(

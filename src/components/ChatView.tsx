@@ -76,7 +76,7 @@ import {
 import { BurningCandleThought } from './BurningCandleThought';
 import { ChatPluginsTray, type PluginPanelTab } from './ChatPluginsDrawer';
 import { MiniPhoneModal } from './MiniPhoneModal';
-import { RichMessageView } from './RichMessageView';
+import { RichMessageView, type MiniPhoneJumpTarget } from './RichMessageView';
 
 type RightDrawerTab = 'branch' | 'memory' | 'settings' | null;
 
@@ -175,6 +175,26 @@ export function ChatView({
   const [toast, setToast] = useState('');
   const [drawerTab, setDrawerTab] = useState<RightDrawerTab>(null);
   const [phoneOpen, setPhoneOpen] = useState(false);
+  const [phoneLaunchTarget, setPhoneLaunchTarget] = useState<{
+    tab: 'contacts' | 'moments' | 'shop' | 'apps' | 'theme';
+    overlay?: 'none' | 'memo' | 'gallery' | 'companion' | 'wallet' | 'forum' | 'schedule';
+    seq: number;
+  } | null>(null);
+  const openMiniPhoneAt = (target: MiniPhoneJumpTarget) => {
+    const seq = Date.now();
+    if (target === 'forum') {
+      setPhoneLaunchTarget({ tab: 'apps', overlay: 'forum', seq });
+    } else if (target === 'memo') {
+      setPhoneLaunchTarget({ tab: 'apps', overlay: 'memo', seq });
+    } else if (target === 'moments') {
+      setPhoneLaunchTarget({ tab: 'moments', overlay: 'none', seq });
+    } else if (target === 'apps') {
+      setPhoneLaunchTarget({ tab: 'apps', overlay: 'none', seq });
+    } else {
+      setPhoneLaunchTarget({ tab: 'contacts', overlay: 'none', seq });
+    }
+    setPhoneOpen(true);
+  };
   const [modelPopoverOpen, setModelPopoverOpen] = useState(false);
   const [showSourceToggle, setShowSourceToggle] = useState(false);
   const [bgFailed, setBgFailed] = useState(false);
@@ -1445,11 +1465,19 @@ export function ChatView({
           <button
             type="button"
             onClick={() => setPhoneOpen((v) => !v)}
-            title="打开小手机（线上聊天，与线下剧情互通）"
+            title={
+              character.phoneDetection && character.phoneDetection.mode !== 'none'
+                ? `${character.phoneDetection.summary}（点击打开小手机）`
+                : '打开小手机（线上聊天，与线下剧情互通）'
+            }
             aria-label="打开小手机"
             className="nocturne-header-btn relative w-9 h-9 sm:w-auto sm:h-auto sm:px-2.5 sm:py-2 rounded-xl sm:rounded-lg border inline-flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer shrink-0 text-xs touch-manipulation"
             style={{
-              borderColor: phoneOpen ? 'var(--accent)' : 'var(--border-brass)',
+              borderColor:
+                phoneOpen ||
+                (character.phoneDetection && character.phoneDetection.mode !== 'none')
+                  ? 'var(--accent)'
+                  : 'var(--border-brass)',
               color: phoneOpen ? 'var(--accent)' : 'var(--brass)',
               backgroundColor: phoneOpen ? 'var(--brass-glow)' : 'var(--bg-elevated)',
             }}
@@ -1741,6 +1769,7 @@ export function ChatView({
                       regexRules={combinedRules}
                       theme={styleConfig.theme}
                       allowSourceToggle={showSourceToggle}
+                      onOpenMiniPhone={openMiniPhoneAt}
                     />
                   )}
                 </div>
@@ -3267,6 +3296,7 @@ export function ChatView({
           onPatchBranch={patchActiveBranch}
           onUpdatePhoneTheme={(nextTheme) => onChangeStyle({ phoneTheme: nextTheme })}
           onUpdateCharacterCast={onUpdateCharacterCast}
+          launchTarget={phoneLaunchTarget}
         />
       )}
     </div>

@@ -28,10 +28,36 @@ export function applyRegexRules(
     try {
       const safeFlags = sanitizeRegexFlags(rule.flags);
       const regex = new RegExp(rule.pattern, safeFlags);
-      const replacement = rule.replacement.includes('{{match}}')
-        ? rule.replacement.replaceAll('{{match}}', () => '$&')
-        : rule.replacement;
-      output = output.replace(regex, replacement);
+      const trimStrings = Array.isArray(rule.trimStrings)
+        ? rule.trimStrings.filter(Boolean)
+        : [];
+      const rawReplacement = rule.replacement;
+      if (trimStrings.length === 0 && !rawReplacement.includes('{{match}}')) {
+        output = output.replace(regex, rawReplacement);
+      } else {
+        output = output.replace(regex, (...args) => {
+          const fullMatch = String(args[0] ?? '');
+          const groups = args.slice(1, args.length - 2);
+          const applyTrim = (val: string) => {
+            let next = val;
+            for (const ts of trimStrings) {
+              next = next.replaceAll(ts, '');
+            }
+            return next;
+          };
+          const trimmedFull = applyTrim(fullMatch);
+          return rawReplacement
+            .replaceAll('{{match}}', () => trimmedFull)
+            .replace(/\$(&|0|[1-9]\d?)/g, (tok, key: string) => {
+              if (key === '&' || key === '0') return trimmedFull;
+              const idx = Number(key) - 1;
+              if (idx >= 0 && idx < groups.length && typeof groups[idx] === 'string') {
+                return applyTrim(groups[idx]);
+              }
+              return tok;
+            });
+        });
+      }
     } catch (err) {
       errors.push({
         ruleId: rule.id,
@@ -71,6 +97,7 @@ const BLOCK_HTML_TAGS = new Set([
   'ul',
   'ol',
   'style',
+  'script',
 ]);
 
 const KNOWN_HTML_INLINE_RE =
@@ -112,6 +139,7 @@ export function looksLikeHtmlFragment(text: string): boolean {
     /<(p|span|font|strong|em|b|i|u|s|del|ins|mark|small|sub|sup|ruby|h[1-6]|center|details|table|div|section|article|blockquote|nav|ul|ol|li)\b[^>]*>[\s\S]*?<\/\1>/i;
   if (pairedRe.test(trimmed)) return true;
   if (/<style\b[^>]*>[\s\S]*?<\/style>/i.test(trimmed)) return true;
+  if (/<script\b[^>]*>[\s\S]*?<\/script>/i.test(trimmed)) return true;
   if (/<img\b[^>]*src\s*=/i.test(trimmed)) return true;
   if (/<hr\b[^>]*\/?>/i.test(trimmed)) return true;
   return KNOWN_HTML_INLINE_RE.test(trimmed) && /\b(?:style|class|color|align|data-[\w-]+)\s*=/i.test(trimmed);
@@ -158,6 +186,11 @@ function decodeEscapedHtmlIfNeeded(input: string): string {
     if (headStyles.length > 0) {
       text = `${headStyles.join('\n')}\n${text}`;
     }
+  }
+
+  // 移除酒馆常见宏残余 {{trim}}
+  if (text.includes('{{trim}}')) {
+    text = text.replaceAll('{{trim}}', '');
   }
 
   // 移除 HTML 注释，防止 <!-- ... --> 直接作为原始文本漏出
@@ -227,11 +260,27 @@ function pushPlainSegment(segments: ParsedSegment[], raw: string): void {
  * - 裸露的 <svg ...>...</svg> -> 沙盒 SVG 渲染
  * - 裸露的嵌套 HTML 卡片（如 <div style='...'><p>...</p></div>、<details>、<table> 等）-> 沙盒 HTML 渲染
  */
+const PHONE_XML_TAGS = new Set([
+  'phone',
+  'wechat',
+  'sms',
+  'qq',
+  'moments',
+  'moment',
+  'forum',
+  'weibo',
+  'status',
+  'statusbox',
+  'hud',
+  'diary',
+  'memo',
+]);
+
 export function parseRichMessage(rawInput: string): ParsedSegment[] {
   const input = decodeEscapedHtmlIfNeeded(rawInput);
   const segments: ParsedSegment[] = [];
   const nextTokenRe =
-    /```(html|svg)\s*\n?([\s\S]*?)```|<(message|scenario|system)>([\s\S]*?)<\/\3>|(<svg[\s\S]*?<\/svg>)|<(div|section|article|aside|table|details|figure|center|blockquote|header|footer|main|nav|ul|ol|style)(?=[\s>/])[^>]*>/gi;
+    /```(html|svg|phone|wechat|sms|status|hud)\s*\n?([\s\S]*?)```|<(message|scenario|system|phone|wechat|sms|qq|moments|moment|forum|weibo|status|statusbox|hud|diary|memo)(?:\s[^>]*)?>([\s\S]*?)<\/\3>|(<svg[\s\S]*?<\/svg>)|<(div|section|article|aside|table|details|figure|center|blockquote|header|footer|main|nav|ul|ol|style|script)(?=[\s>/])[^>]*>/gi;
 
   let cursor = 0;
 
@@ -248,14 +297,31 @@ export function parseRichMessage(rawInput: string): ParsedSegment[] {
     }
 
     if (match[1] && match[2] !== undefined) {
-      const kind = match[1].toLowerCase() === 'svg' ? 'svg' : 'html';
+      const fenceLang = match[1].toLowerCase();
       const code = match[2].trim();
-      if (code) segments.push({ type: kind, content: code });
+      if (code) {
+        if (fenceLang === 'svg') {
+          segments.push({ type: 'svg', content: code });
+        } else if (fenceLang === 'html') {
+          segments.push({ type: 'html', content: code });
+        } else {
+          segments.push({ type: 'phone', tag: fenceLang, content: code });
+        }
+      }
       cursor = nextTokenRe.lastIndex;
     } else if (match[3] && match[4] !== undefined) {
-      const tag = match[3].toLowerCase() as 'message' | 'scenario' | 'system';
+      const tag = match[3].toLowerCase();
       const inner = match[4].trim();
-      if (inner) segments.push({ type: tag, content: inner });
+      if (inner) {
+        if (PHONE_XML_TAGS.has(tag)) {
+          segments.push({ type: 'phone', tag, content: inner });
+        } else {
+          segments.push({
+            type: tag as 'message' | 'scenario' | 'system',
+            content: inner,
+          });
+        }
+      }
       cursor = nextTokenRe.lastIndex;
     } else if (match[5]) {
       segments.push({ type: 'svg', content: match[5].trim() });
@@ -310,21 +376,26 @@ export function parseRichMessage(rawInput: string): ParsedSegment[] {
  * 避免 <div class="card">...</div><style>.card{...}</style> 被拆到不同 Shadow DOM 导致样式失效。
  */
 function mergeHtmlAndStyleSegments(segments: ParsedSegment[]): ParsedSegment[] {
-  const isPureStyle = (content: string) =>
-    /^\s*(?:<style\b[^>]*>[\s\S]*?<\/style>\s*)+$/i.test(content);
+  const isPureStyleOrScript = (content: string) =>
+    /^\s*(?:<(?:style|script)\b[^>]*>[\s\S]*?<\/(?:style|script)>\s*)+$/i.test(content);
 
   const collectedStyles: string[] = [];
-  const withoutStandaloneStyles: ParsedSegment[] = [];
+  const collectedScripts: string[] = [];
+  const withoutStandaloneAssets: ParsedSegment[] = [];
   for (const seg of segments) {
-    if (seg.type === 'html' && isPureStyle(seg.content)) {
-      collectedStyles.push(seg.content.trim());
+    if (seg.type === 'html' && isPureStyleOrScript(seg.content)) {
+      if (/<script\b/i.test(seg.content)) {
+        collectedScripts.push(seg.content.trim());
+      } else {
+        collectedStyles.push(seg.content.trim());
+      }
     } else {
-      withoutStandaloneStyles.push(seg);
+      withoutStandaloneAssets.push(seg);
     }
   }
 
   const merged: ParsedSegment[] = [];
-  for (const seg of withoutStandaloneStyles) {
+  for (const seg of withoutStandaloneAssets) {
     const prev = merged[merged.length - 1];
     if (seg.type === 'html' && prev && prev.type === 'html') {
       prev.content = `${prev.content}\n${seg.content}`;
@@ -339,9 +410,17 @@ function mergeHtmlAndStyleSegments(segments: ParsedSegment[]): ParsedSegment[] {
     if (firstHtml) {
       firstHtml.content = `${stylePrefix}\n${firstHtml.content}`;
     } else {
-      // 无独立 HTML 块时，原样追加避免丢失
       merged.push({ type: 'html', content: stylePrefix });
     }
+  }
+
+  if (collectedScripts.length > 0) {
+    const scriptSuffix = collectedScripts.join('\n');
+    const firstHtml = merged.find((s) => s.type === 'html');
+    if (firstHtml) {
+      firstHtml.content = `${firstHtml.content}\n${scriptSuffix}`;
+    }
+    // 没有任何 HTML 载体时的孤立脚本直接安全丢弃，避免空白气泡
   }
 
   return merged;

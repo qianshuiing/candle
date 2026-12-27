@@ -325,7 +325,7 @@ export function PhoneAppsHub({
             key={tile.id}
             type="button"
             onClick={() => onOpenApp(tile.id)}
-            className="rounded-2xl border p-3 text-left flex flex-col gap-2 cursor-pointer transition-all hover:-translate-y-0.5"
+            className="nocturne-phone-app-tile rounded-2xl border p-3 text-left flex flex-col gap-2 cursor-pointer transition-all hover:-translate-y-0.5 active:scale-[0.98] touch-manipulation"
             style={{
               backgroundColor: 'var(--bg-elevated)',
               borderColor: tile.accent ? phoneAccent : 'var(--border-brass)',

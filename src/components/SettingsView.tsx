@@ -159,8 +159,8 @@ export function SettingsView({
     {
       id: 'regex',
       title: '正则',
-      meta: `${db.regexGroups.length} 组 · ${db.regexRules.filter((r) => r.enabled).length}/${db.regexRules.length} 启用`,
-      desc: '按组管理正则规则并实时预览面板效果，支持酒馆 regex_scripts 导入导出。',
+      meta: `${db.regexGroups.length} 组 · 全局 ${db.regexRules.filter((r) => r.enabled).length}/${db.regexRules.length} · 卡内置 ${db.characters.reduce((s, c) => s + (c.regexRules?.length || 0), 0)}`,
+      desc: '分区域管理全局正则组与酒馆角色卡内置正则（含小手机脚本规则），支持实时预览与酒馆 JSON 导入导出。',
       icon: <Regex size={18} />,
     },
     {
@@ -352,15 +352,26 @@ export function SettingsView({
         />
       )}
 
-      {/* 子面板：正则（分组 + 规则 + 酒馆导入导出） */}
+      {/* 子面板：正则（全局分组 + 酒馆角色卡内置正则专区） */}
       {tab === 'regex' && (
         <RegexGroupsPanel
           groups={db.regexGroups}
           rules={db.regexRules}
+          characters={db.characters}
           userName={db.profile.signatureName}
           theme={db.styleConfig.theme}
           onChange={(groups, rules) =>
             onUpdateDb((prev) => ({ ...prev, regexGroups: groups, regexRules: rules }))
+          }
+          onUpdateCharacterRules={(charId, nextRules) =>
+            onUpdateDb((prev) => ({
+              ...prev,
+              characters: prev.characters.map((c) =>
+                c.id === charId
+                  ? { ...c, regexRules: nextRules, updatedAt: new Date().toISOString() }
+                  : c
+              ),
+            }))
           }
         />
       )}

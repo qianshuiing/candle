@@ -96,6 +96,11 @@ interface MiniPhoneModalProps {
   onPatchBranch: (patch: Partial<ChatBranch>) => void;
   onUpdatePhoneTheme: (next: PhoneThemeConfig) => void;
   onUpdateCharacterCast: (castMembers: CastMember[], phoneGroups: PhoneGroup[]) => void;
+  launchTarget?: {
+    tab: PhoneDockTab;
+    overlay?: PhoneOverlayTool;
+    seq: number;
+  } | null;
 }
 
 const SHOP_CATEGORIES: Array<'全部' | PhoneShopCategory> = [
@@ -128,11 +133,19 @@ export function MiniPhoneModal({
   onPatchBranch,
   onUpdatePhoneTheme,
   onUpdateCharacterCast,
+  launchTarget,
 }: MiniPhoneModalProps) {
   const [dockTab, setDockTab] = useState<PhoneDockTab>('contacts');
   const [overlayTool, setOverlayTool] = useState<PhoneOverlayTool>('none');
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
+
+  useEffect(() => {
+    if (!launchTarget) return;
+    setDockTab(launchTarget.tab);
+    setOverlayTool(launchTarget.overlay ?? 'none');
+    setChatTool('none');
+  }, [launchTarget?.seq]);
 
   // 聊天输入与工具条
   const [draft, setDraft] = useState('');
@@ -832,50 +845,61 @@ export function MiniPhoneModal({
 
       {/* 拟真智能手机悬浮窗外壳 */}
       <div
+        id="nocturne_mini_phone"
         role="dialog"
         aria-label={phoneTheme.title || '小手机'}
-        className={`pointer-events-auto relative flex flex-col overflow-hidden border-[3px] rounded-[34px] shadow-2xl animate-fade-rise transition-all duration-200 ${
+        className={`nocturne-phone-shell pointer-events-auto relative flex flex-col overflow-hidden border-[2.5px] sm:border-[3px] rounded-[30px] sm:rounded-[34px] shadow-2xl animate-fade-rise transition-all duration-200 ${
           expanded
             ? 'w-full max-w-[430px] h-[88dvh] sm:h-[760px]'
-            : 'w-full max-w-[366px] h-[82dvh] sm:h-[650px]'
+            : 'w-full max-w-[382px] sm:max-w-[368px] h-[84dvh] sm:h-[654px]'
         } max-h-[90dvh]`}
         style={{
           background: resolvePhoneBackground(phoneTheme, isDark),
-          opacity: Math.max(0.75, Math.min(1, phoneTheme.opacity ?? 0.96)),
+          opacity: Math.max(0.78, Math.min(1, phoneTheme.opacity ?? 0.96)),
           borderColor: isCyber && isDark ? 'rgba(139, 124, 246, 0.72)' : 'var(--border-strong)',
           boxShadow:
             isCyber && isDark
               ? '0 24px 60px rgba(0,0,0,0.68), 0 0 28px rgba(115, 194, 251, 0.28)'
-              : '0 24px 60px rgba(0,0,0,0.48)',
+              : '0 24px 60px rgba(0,0,0,0.42)',
           fontSize: `${Math.round(13 * (phoneTheme.fontScale || 1))}px`,
         }}
       >
-        {/* 自定义壁纸层 */}
+        {/* 自定义壁纸层与自适应可读性遮罩 */}
         {phoneTheme.bgStyle === 'custom' && phoneTheme.wallpaperUrl && (
-          <img
-            src={phoneTheme.wallpaperUrl}
-            alt="手机壁纸"
-            referrerPolicy="no-referrer"
-            className="absolute inset-0 w-full h-full object-cover pointer-events-none"
-            style={{
-              filter: `blur(${phoneTheme.blurPx ?? 0}px)`,
-              opacity: 0.36,
-            }}
-          />
+          <>
+            <img
+              src={phoneTheme.wallpaperUrl}
+              alt="手机壁纸"
+              referrerPolicy="no-referrer"
+              className="absolute inset-0 w-full h-full object-cover object-[center_20%] pointer-events-none select-none"
+              style={{
+                filter: `blur(${phoneTheme.blurPx ?? 0}px)`,
+                opacity: isDark ? 0.34 : 0.42,
+              }}
+            />
+            <div
+              className="absolute inset-0 pointer-events-none"
+              style={{
+                background: isDark
+                  ? 'linear-gradient(180deg, rgba(16,12,20,0.68) 0%, rgba(16,12,20,0.48) 45%, rgba(14,10,18,0.78) 100%)'
+                  : 'linear-gradient(180deg, rgba(252,248,242,0.72) 0%, rgba(252,248,242,0.48) 45%, rgba(250,244,236,0.82) 100%)',
+              }}
+            />
+          </>
         )}
 
         {/* 顶部状态栏与灵动岛 */}
         <div
-          className="relative z-10 px-5 pt-2.5 pb-1.5 flex items-center justify-between text-[10px] font-mono-code shrink-0 backdrop-blur-md"
+          className="relative z-10 px-5 pt-2.5 pb-1.5 flex items-center justify-between text-[10px] font-mono-code tabular-nums shrink-0 backdrop-blur-md"
           style={{
-            backgroundColor: 'rgba(15, 10, 18, 0.28)',
+            backgroundColor: isDark ? 'rgba(12, 9, 16, 0.34)' : 'rgba(255, 252, 247, 0.56)',
             color: 'var(--fg-secondary)',
           }}
         >
           <span>{clockText}</span>
           <span
             className="absolute left-1/2 -translate-x-1/2 top-2 w-16 h-4 rounded-full"
-            style={{ backgroundColor: isDark ? 'rgba(4,4,8,0.88)' : 'rgba(20,20,24,0.82)' }}
+            style={{ backgroundColor: isDark ? 'rgba(4,4,8,0.88)' : 'rgba(26,20,22,0.82)' }}
           />
           <div className="flex items-center gap-1">
             <Signal size={11} />
@@ -886,34 +910,36 @@ export function MiniPhoneModal({
 
         {/* 顶部 App 标题栏 */}
         <div
-          className="relative z-10 px-3 py-2 border-b flex items-center justify-between gap-2 shrink-0 backdrop-blur-md"
+          className="nocturne-phone-header relative z-10 px-2.5 sm:px-3 py-1.5 sm:py-2 border-b flex items-center justify-between gap-2 shrink-0 backdrop-blur-md"
           style={{
             backgroundColor: 'var(--bg-elevated)',
             borderColor: 'var(--border-brass)',
           }}
         >
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0">
             {overlayTool !== 'none' ? (
               <button
                 type="button"
+                aria-label="返回应用中心"
                 onClick={() => setOverlayTool('none')}
-                className="p-1 rounded-lg cursor-pointer hover:opacity-80"
+                className="min-w-[34px] min-h-[34px] flex items-center justify-center rounded-xl cursor-pointer hover:opacity-80 active:scale-95 touch-manipulation transition-transform"
                 style={{ color: phoneAccent }}
               >
-                <ArrowLeft size={15} />
+                <ArrowLeft size={16} />
               </button>
             ) : dockTab === 'contacts' && activeThread ? (
               <button
                 type="button"
+                aria-label="返回通讯录"
                 onClick={() => {
                   setActiveThreadId(null);
                   setChatTool('none');
                   setShowOfflineContext(false);
                 }}
-                className="p-1 rounded-lg cursor-pointer hover:opacity-80"
+                className="min-w-[34px] min-h-[34px] flex items-center justify-center rounded-xl cursor-pointer hover:opacity-80 active:scale-95 touch-manipulation transition-transform"
                 style={{ color: phoneAccent }}
               >
-                <ArrowLeft size={15} />
+                <ArrowLeft size={16} />
               </button>
             ) : null}
 
@@ -982,19 +1008,21 @@ export function MiniPhoneModal({
                   type="button"
                   onClick={() => setOverlayTool('memo')}
                   title="备忘录（同步剧情记忆）"
-                  className="p-1 rounded-lg cursor-pointer hover:opacity-80"
+                  aria-label="备忘录"
+                  className="min-w-[34px] min-h-[34px] flex items-center justify-center rounded-xl cursor-pointer hover:opacity-80 active:scale-95 touch-manipulation transition-transform"
                   style={{ color: 'var(--fg-secondary)' }}
                 >
-                  <BookText size={14} />
+                  <BookText size={15} />
                 </button>
                 <button
                   type="button"
                   onClick={() => setOverlayTool('gallery')}
                   title="相册"
-                  className="p-1 rounded-lg cursor-pointer hover:opacity-80"
+                  aria-label="相册"
+                  className="min-w-[34px] min-h-[34px] flex items-center justify-center rounded-xl cursor-pointer hover:opacity-80 active:scale-95 touch-manipulation transition-transform"
                   style={{ color: 'var(--fg-secondary)' }}
                 >
-                  <Images size={14} />
+                  <Images size={15} />
                 </button>
               </>
             )}
@@ -1003,7 +1031,7 @@ export function MiniPhoneModal({
               <button
                 type="button"
                 onClick={() => setShowOfflineContext((v) => !v)}
-                className="px-1.5 py-0.5 rounded-full border text-[10px] cursor-pointer"
+                className="px-2 py-1 rounded-full border text-[10px] cursor-pointer active:scale-95 touch-manipulation transition-transform whitespace-nowrap"
                 style={{
                   borderColor: showOfflineContext ? phoneAccent : 'var(--border-brass)',
                   color: showOfflineContext ? phoneAccent : 'var(--fg-muted)',
@@ -1018,19 +1046,20 @@ export function MiniPhoneModal({
               type="button"
               onClick={() => setExpanded((v) => !v)}
               title={expanded ? '收窄悬浮窗' : '放大悬浮窗'}
-              className="hidden sm:inline-flex p-1 rounded-lg cursor-pointer hover:opacity-80"
+              aria-label={expanded ? '收窄悬浮窗' : '放大悬浮窗'}
+              className="hidden sm:inline-flex min-w-[32px] min-h-[32px] items-center justify-center rounded-xl cursor-pointer hover:opacity-80 active:scale-95 transition-transform"
               style={{ color: 'var(--fg-muted)' }}
             >
-              {expanded ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+              {expanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
             </button>
             <button
               type="button"
               onClick={onClose}
               aria-label="收起小手机"
-              className="p-1 rounded-lg cursor-pointer hover:opacity-80"
+              className="min-w-[34px] min-h-[34px] flex items-center justify-center rounded-xl cursor-pointer hover:opacity-80 active:scale-95 touch-manipulation transition-transform"
               style={{ color: 'var(--fg-muted)' }}
             >
-              <X size={15} />
+              <X size={16} />
             </button>
           </div>
         </div>
@@ -1242,7 +1271,7 @@ export function MiniPhoneModal({
                       setActiveThreadId(t.id);
                       if (pendingGiftItem) setChatTool('gift');
                     }}
-                    className="w-full text-left px-3 py-2.5 rounded-2xl border flex items-center gap-2.5 transition-all hover:opacity-92 cursor-pointer"
+                    className="nocturne-phone-card w-full text-left px-3 py-2.5 rounded-2xl border flex items-center gap-2.5 transition-all hover:opacity-92 active:scale-[0.99] touch-manipulation cursor-pointer"
                     style={{
                       backgroundColor: 'var(--bg-elevated)',
                       borderColor: pendingGiftItem ? phoneAccent : 'var(--border-brass)',
@@ -1390,7 +1419,9 @@ export function MiniPhoneModal({
                           renderPhoneActionCard(pm.phoneAction, isUser)
                         ) : (
                           <div
-                            className="px-3 py-2 text-xs leading-relaxed whitespace-pre-wrap break-words border"
+                            className={`${
+                              isUser ? 'nocturne-phone-bubble-user' : 'nocturne-phone-bubble-ai'
+                            } px-3 py-2 text-xs leading-relaxed whitespace-pre-wrap break-words border`}
                             style={
                               isUser
                                 ? {
@@ -2085,14 +2116,29 @@ export function MiniPhoneModal({
                 </div>
 
                 {phoneTheme.bgStyle === 'custom' && (
-                  <input
-                    type="text"
-                    value={phoneTheme.wallpaperUrl}
-                    onChange={(e) => onUpdatePhoneTheme({ ...phoneTheme, wallpaperUrl: e.target.value })}
-                    placeholder="粘贴壁纸图片链接 https://..."
-                    className="px-2.5 py-1.5 rounded-lg border text-[11px] outline-none"
-                    style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-brass)', color: 'var(--fg-primary)' }}
-                  />
+                  <div className="flex flex-col gap-2">
+                    <input
+                      type="text"
+                      value={phoneTheme.wallpaperUrl}
+                      onChange={(e) => onUpdatePhoneTheme({ ...phoneTheme, wallpaperUrl: e.target.value })}
+                      placeholder="粘贴壁纸图片链接 https://..."
+                      className="px-2.5 py-2 sm:py-1.5 rounded-lg border text-sm sm:text-[11px] outline-none"
+                      style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-brass)', color: 'var(--fg-primary)' }}
+                    />
+                    <label className="flex flex-col gap-1 text-[11px]" style={{ color: 'var(--fg-secondary)' }}>
+                      <span>壁纸虚化：{phoneTheme.blurPx ?? 0}px</span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={16}
+                        value={phoneTheme.blurPx ?? 0}
+                        onChange={(e) =>
+                          onUpdatePhoneTheme({ ...phoneTheme, blurPx: Number(e.target.value) })
+                        }
+                        className="accent-[var(--accent)]"
+                      />
+                    </label>
+                  </div>
                 )}
 
                 <div>
@@ -2310,35 +2356,38 @@ export function MiniPhoneModal({
         {/* 单聊/群聊输入栏（含表情包 / 送礼 / 转账按钮） */}
         {overlayTool === 'none' && dockTab === 'contacts' && activeThread && (
           <div
-            className="relative z-10 px-2.5 py-2 border-t flex items-center gap-1.5 shrink-0"
+            className="relative z-10 px-2 py-2 border-t flex items-center gap-1 shrink-0 backdrop-blur-md"
             style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-brass)' }}
           >
             <button
               type="button"
               onClick={() => setChatTool(chatTool === 'sticker' ? 'none' : 'sticker')}
               title="发表情包"
-              className="p-1.5 rounded-lg cursor-pointer shrink-0"
+              aria-label="发表情包"
+              className="min-w-[34px] min-h-[34px] flex items-center justify-center rounded-xl cursor-pointer shrink-0 active:scale-95 touch-manipulation transition-transform"
               style={{ color: chatTool === 'sticker' ? phoneAccent : 'var(--fg-secondary)' }}
             >
-              <Smile size={16} />
+              <Smile size={17} />
             </button>
             <button
               type="button"
               onClick={() => setChatTool(chatTool === 'gift' ? 'none' : 'gift')}
               title="送礼"
-              className="p-1.5 rounded-lg cursor-pointer shrink-0"
+              aria-label="送礼"
+              className="min-w-[34px] min-h-[34px] flex items-center justify-center rounded-xl cursor-pointer shrink-0 active:scale-95 touch-manipulation transition-transform"
               style={{ color: chatTool === 'gift' ? phoneAccent : 'var(--fg-secondary)' }}
             >
-              <Gift size={16} />
+              <Gift size={17} />
             </button>
             <button
               type="button"
               onClick={() => setChatTool(chatTool === 'transfer' ? 'none' : 'transfer')}
               title="转账"
-              className="p-1.5 rounded-lg cursor-pointer shrink-0"
+              aria-label="转账"
+              className="min-w-[34px] min-h-[34px] flex items-center justify-center rounded-xl cursor-pointer shrink-0 active:scale-95 touch-manipulation transition-transform"
               style={{ color: chatTool === 'transfer' ? phoneAccent : 'var(--fg-secondary)' }}
             >
-              <ArrowRightLeft size={15} />
+              <ArrowRightLeft size={16} />
             </button>
             <input
               type="text"
@@ -2351,7 +2400,7 @@ export function MiniPhoneModal({
                 }
               }}
               placeholder={`发消息给 ${activeThread.name}…`}
-              className="flex-1 min-w-0 rounded-full border px-3 py-1.5 text-xs outline-none"
+              className="flex-1 min-w-0 rounded-full border px-3 py-1.5 text-base sm:text-xs outline-none"
               style={{
                 backgroundColor: 'var(--bg-input)',
                 borderColor: 'var(--border-brass)',
@@ -2362,27 +2411,27 @@ export function MiniPhoneModal({
               type="button"
               disabled={!draft.trim() || streaming}
               onClick={() => void handleSendText()}
-              className="p-2 rounded-full cursor-pointer disabled:opacity-40 shrink-0"
+              className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full cursor-pointer disabled:opacity-40 shrink-0 active:scale-95 touch-manipulation transition-transform"
               style={{ backgroundColor: phoneAccent, color: 'var(--accent-fg)' }}
               aria-label="发送线上消息"
             >
-              <Send size={13} />
+              <Send size={14} />
             </button>
           </div>
         )}
 
         {/* 底部 5 键手机 Dock */}
         <div
-          className="relative z-10 px-1.5 py-2 border-t grid grid-cols-5 gap-0.5 shrink-0"
+          className="nocturne-phone-dock relative z-10 px-1.5 py-1.5 sm:py-2 border-t grid grid-cols-5 gap-1 shrink-0 backdrop-blur-md"
           style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-brass)' }}
         >
           {(
             [
-              { id: 'contacts', label: '通讯', icon: <MessageCircle size={15} /> },
-              { id: 'moments', label: '圈子', icon: <Heart size={15} /> },
-              { id: 'shop', label: '购物', icon: <ShoppingBag size={15} /> },
-              { id: 'apps', label: '应用', icon: <Grid2x2 size={15} /> },
-              { id: 'theme', label: '美化', icon: <Palette size={15} /> },
+              { id: 'contacts', label: '通讯', icon: <MessageCircle size={16} /> },
+              { id: 'moments', label: '圈子', icon: <Heart size={16} /> },
+              { id: 'shop', label: '购物', icon: <ShoppingBag size={16} /> },
+              { id: 'apps', label: '应用', icon: <Grid2x2 size={16} /> },
+              { id: 'theme', label: '美化', icon: <Palette size={16} /> },
             ] as const
           ).map((item) => {
             const active = overlayTool === 'none' && dockTab === item.id;
@@ -2395,22 +2444,22 @@ export function MiniPhoneModal({
                   setDockTab(item.id);
                   setChatTool('none');
                 }}
-                className="flex flex-col items-center gap-0.5 py-1 rounded-xl cursor-pointer transition-colors"
+                className="flex flex-col items-center justify-center gap-0.5 min-h-[44px] py-1 rounded-xl cursor-pointer transition-all active:scale-95 touch-manipulation"
                 style={{
                   color: active ? phoneAccent : 'var(--fg-muted)',
                   backgroundColor: active ? 'var(--brass-glow)' : 'transparent',
                 }}
               >
                 {item.icon}
-                <span className="text-[10px]">{item.label}</span>
+                <span className="text-[10px] font-medium whitespace-nowrap">{item.label}</span>
               </button>
             );
           })}
         </div>
 
-        {/* Home 指示条 */}
+        {/* Home 指示条（适配底部安全区） */}
         <div
-          className="relative z-10 py-1.5 flex items-center justify-center shrink-0"
+          className="relative z-10 pt-1 pb-[max(8px,env(safe-area-inset-bottom))] flex items-center justify-center shrink-0"
           style={{ backgroundColor: 'var(--bg-elevated)' }}
         >
           <span className="w-24 h-1 rounded-full opacity-40" style={{ backgroundColor: 'var(--fg-muted)' }} />

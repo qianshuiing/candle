@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { Code2, Eye } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Code2, Eye, ShieldCheck, Smartphone } from 'lucide-react';
 
 interface SandboxedPanelProps {
   content: string;
@@ -20,8 +20,6 @@ const FORBIDDEN_TAGS = new Set([
   'LINK',
   'META',
   'FORM',
-  'INPUT',
-  'BUTTON',
   'TEXTAREA',
   'SELECT',
 ]);
@@ -33,7 +31,9 @@ function sanitizeCssText(raw: string): string {
     .replace(/@import[^;]*;/gi, '')
     .replace(/expression\s*\([^)]*\)/gi, '')
     .replace(/url\s*\(\s*['"]?\s*(?:javascript|vbscript):[^)]*\)/gi, 'none')
-    .replace(/\bposition\s*:\s*fixed\b/gi, 'position: relative');
+    .replace(/\bposition\s*:\s*fixed\b/gi, 'position: relative')
+    .replace(/\b(min-height|height)\s*:\s*100d?vh\b/gi, '$1: auto')
+    .replace(/\bwidth\s*:\s*100d?vw\b/gi, 'width: 100%');
 }
 
 function sanitizeDomTree(root: Element): void {
@@ -51,6 +51,24 @@ function sanitizeDomTree(root: Element): void {
     if (FORBIDDEN_TAGS.has(tagUpper)) {
       root.removeChild(el);
       continue;
+    }
+
+    // 保留纯 CSS 交互所需的 radio / checkbox 输入框（用于酒馆内置小手机切换页签），禁用其他表单输入
+    if (tagUpper === 'INPUT') {
+      const inputType = (el.getAttribute('type') || 'text').toLowerCase();
+      if (inputType !== 'radio' && inputType !== 'checkbox') {
+        root.removeChild(el);
+        continue;
+      }
+      el.removeAttribute('form');
+      el.removeAttribute('formaction');
+    }
+
+    // 保留按钮外观与布局，但移除事件和表单提交能力
+    if (tagUpper === 'BUTTON') {
+      el.setAttribute('type', 'button');
+      el.removeAttribute('form');
+      el.removeAttribute('formaction');
     }
 
     if (tagUpper === 'STYLE') {
@@ -90,10 +108,137 @@ function sanitizeDomTree(root: Element): void {
 }
 
 /**
- * 隔离式 HTML / SVG 渲染器：
- * - 通过 DOMParser 严格剥离脚本、事件处理器与危险协议
- * - 使用 Shadow DOM 完全隔离样式作用域，防止污染主界面
- * - 自适应真实内容高度，电脑端与手机端均无截断或双滚动条
+ * 检测 HTML 片段是否包含酒馆内置小手机常用的内联交互脚本（不含外链脚本）
+ */
+function hasInlineInteractiveScript(content: string): boolean {
+  return (
+    /<script(?![^>]*\bsrc\s*=)[^>]*>[\s\S]+?<\/script>/i.test(content) ||
+    /\son(?:click|change|input)\s*=/i.test(content)
+  );
+}
+
+/**
+ * 清理不允许在隔离交互沙盒中出现的外链脚本、META 劫持、嵌套 iframe 等
+ */
+function prepareInteractiveHtml(raw: string): string {
+  return raw
+    .replace(/<script[^>]*\bsrc\s*=[^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace(/<meta[^>]*>/gi, '')
+    .replace(/<base[^>]*>/gi, '')
+    .replace(/<iframe[\s\S]*?<\/iframe>/gi, '')
+    .replace(/<object[\s\S]*?<\/object>/gi, '')
+    .replace(/<embed[^>]*>/gi, '')
+    .replace(/<link[^>]*>/gi, '')
+    .replace(/\bposition\s*:\s*fixed\b/gi, 'position: relative')
+    .replace(/\bwidth\s*:\s*100d?vw\b/gi, 'width: 100%');
+}
+
+function buildInteractiveSrcDoc(
+  content: string,
+  theme: 'dark' | 'light',
+  token: string
+): string {
+  const safeBody = prepareInteractiveHtml(content);
+  const fg = theme === 'dark' ? '#f2e8dc' : '#2a1c1e';
+  const muted = theme === 'dark' ? '#ccb9a5' : '#6b5350';
+  const accent = theme === 'dark' ? '#c9a26b' : '#9c2d38';
+  const surface = theme === 'dark' ? '#21151b' : '#f8f2ea';
+  const bg = theme === 'dark' ? '#140b10' : '#fcf8f2';
+  const border = theme === 'dark' ? 'rgba(201,162,107,0.28)' : 'rgba(156,45,56,0.2)';
+
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: https:; font-src data: https:; connect-src 'none'; form-action 'none';" />
+<style>
+  :root {
+    color-scheme: ${theme};
+    --n-bg: ${bg};
+    --n-fg: ${fg};
+    --n-muted: ${muted};
+    --n-accent: ${accent};
+    --n-brass: ${accent};
+    --n-surface: ${surface};
+    --n-border: ${border};
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 4px;
+    background: transparent;
+    color: var(--n-fg);
+    font-family: "Noto Serif SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-size: 14px;
+    line-height: 1.6;
+    overflow-x: hidden;
+    max-width: 100%;
+  }
+  body > * { max-width: 100%; }
+  img, svg, video { max-width: 100%; height: auto; }
+  table { max-width: 100%; display: block; overflow-x: auto; border-collapse: collapse; }
+  button, summary, label { cursor: pointer; touch-action: manipulation; }
+</style>
+<script>
+  (function () {
+    // 为不透明 sandbox iframe 提供安全内存态 storage，避免酒馆小手机脚本因 SecurityError 报错中断
+    function makeMemStorage() {
+      var store = Object.create(null);
+      return {
+        getItem: function (k) { return Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null; },
+        setItem: function (k, v) { store[String(k)] = String(v); },
+        removeItem: function (k) { delete store[String(k)]; },
+        clear: function () { store = Object.create(null); },
+        key: function (i) { var keys = Object.keys(store); return keys[i] || null; },
+        get length() { return Object.keys(store).length; }
+      };
+    }
+    try {
+      void window.localStorage;
+    } catch (e) {
+      try { Object.defineProperty(window, 'localStorage', { value: makeMemStorage(), configurable: true }); } catch (_) {}
+    }
+    try {
+      void window.sessionStorage;
+    } catch (e) {
+      try { Object.defineProperty(window, 'sessionStorage', { value: makeMemStorage(), configurable: true }); } catch (_) {}
+    }
+
+    var TOKEN = ${JSON.stringify(token)};
+    var lastH = 0;
+    function reportHeight() {
+      var body = document.body;
+      var doc = document.documentElement;
+      if (!body || !doc) return;
+      var h = Math.max(body.scrollHeight, doc.scrollHeight, body.offsetHeight, 60);
+      h = Math.min(Math.max(h, 60), 1200);
+      if (Math.abs(h - lastH) > 4) {
+        lastH = h;
+        parent.postMessage({ type: 'nocturne-panel-height', token: TOKEN, height: h }, '*');
+      }
+    }
+    window.addEventListener('DOMContentLoaded', function () {
+      reportHeight();
+      if (typeof ResizeObserver !== 'undefined') {
+        try { new ResizeObserver(reportHeight).observe(document.body); } catch (_) {}
+      }
+      setTimeout(reportHeight, 120);
+      setTimeout(reportHeight, 500);
+    });
+    window.addEventListener('click', function () { setTimeout(reportHeight, 60); }, true);
+  })();
+</script>
+</head>
+<body>${safeBody}</body>
+</html>`;
+}
+
+/**
+ * 隔离式 HTML / SVG / 酒馆内置小手机渲染器：
+ * - 默认静态 HTML/CSS 走 Shadow DOM 隔离，保留纯 CSS radio/checkbox 页签与手机端自适应
+ * - 若检测到酒馆卡内联交互脚本（<script> 或 onclick），支持在无同源权限、无联网权限的
+ *   iframe sandbox="allow-scripts" 中安全运行，并自动同步真实高度，彻底避免小手机失灵或溢出。
  */
 export function SandboxedPanel({
   content,
@@ -102,10 +247,46 @@ export function SandboxedPanel({
   allowSourceToggle = false,
 }: SandboxedPanelProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [showSource, setShowSource] = useState(false);
 
+  const isInteractive = useMemo(
+    () => kind === 'html' && hasInlineInteractiveScript(content),
+    [content, kind]
+  );
+  const [interactiveMode, setInteractiveMode] = useState<boolean>(isInteractive);
+  const [iframeHeight, setIframeHeight] = useState<number>(380);
+  const panelToken = useMemo(
+    () => `np_${Math.random().toString(36).slice(2, 10)}`,
+    [content]
+  );
+
   useEffect(() => {
-    if (showSource) return;
+    setInteractiveMode(isInteractive);
+  }, [isInteractive]);
+
+  const interactiveSrcDoc = useMemo(() => {
+    if (!interactiveMode || !isInteractive) return '';
+    return buildInteractiveSrcDoc(content, theme, panelToken);
+  }, [content, interactiveMode, isInteractive, panelToken, theme]);
+
+  useEffect(() => {
+    if (!interactiveMode || !isInteractive) return;
+    const onMessage = (event: MessageEvent) => {
+      if (event.source !== iframeRef.current?.contentWindow) return;
+      const data = event.data as { type?: string; token?: string; height?: number } | null;
+      if (!data || data.type !== 'nocturne-panel-height' || data.token !== panelToken) return;
+      const nextH = Number(data.height);
+      if (Number.isFinite(nextH) && nextH >= 60 && nextH <= 1200) {
+        setIframeHeight(Math.ceil(nextH) + 8);
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [interactiveMode, isInteractive, panelToken]);
+
+  useEffect(() => {
+    if (showSource || (interactiveMode && isInteractive)) return;
     const host = hostRef.current;
     if (!host) return;
 
@@ -124,6 +305,7 @@ export function SandboxedPanel({
       :host {
         display: block;
         width: 100%;
+        max-width: 100%;
         --n-bg: ${bg};
         --n-fg: ${fg};
         --n-muted: ${muted};
@@ -139,18 +321,28 @@ export function SandboxedPanel({
         line-height: 1.7;
       }
       *, *::before, *::after { box-sizing: border-box; }
-      .panel-root { width: 100%; overflow-x: auto; overflow-wrap: anywhere; word-break: break-word; }
+      .panel-root {
+        width: 100%;
+        max-width: 100%;
+        overflow-x: auto;
+        overflow-wrap: anywhere;
+        word-break: break-word;
+        -webkit-overflow-scrolling: touch;
+      }
+      .panel-root > * { max-width: 100%; }
       .panel-root > :first-child { margin-top: 0; }
       .panel-root > :last-child { margin-bottom: 0; }
       .panel-root p { margin: 0.72em 0; }
       .panel-root p:first-child { margin-top: 0; }
       .panel-root p:last-child { margin-bottom: 0; }
-      .panel-root details { border: 1px solid var(--n-border); border-radius: 8px; padding: 8px 12px; }
+      .panel-root details { border: 1px solid var(--n-border); border-radius: 10px; padding: 8px 12px; }
       .panel-root summary { cursor: pointer; font-weight: 600; }
+      .panel-root label { cursor: pointer; touch-action: manipulation; }
+      .panel-root button { cursor: pointer; font: inherit; touch-action: manipulation; }
       .svg-stage { display: flex; justify-content: center; align-items: center; padding: 4px 0; }
       .svg-stage svg { max-width: 100%; height: auto; display: block; }
       img { max-width: 100%; height: auto; border-radius: 8px; }
-      table { width: 100%; border-collapse: collapse; }
+      table { width: 100%; max-width: 100%; border-collapse: collapse; display: block; overflow-x: auto; }
       th, td { border: 1px solid var(--n-border); padding: 6px 10px; }
       hr { border: none; border-top: 1px solid var(--n-border); margin: 14px 0; }
     `;
@@ -173,25 +365,57 @@ export function SandboxedPanel({
     }
 
     shadow.appendChild(wrapper);
-  }, [content, kind, theme, showSource]);
+  }, [content, interactiveMode, isInteractive, kind, showSource, theme]);
 
   return (
-    <div className="w-full">
-      {allowSourceToggle && (
-        <div className="flex justify-end mb-1.5">
-          <button
-            type="button"
-            onClick={() => setShowSource((v) => !v)}
-            className="inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded border transition-colors whitespace-nowrap shrink-0"
-            style={{
-              color: 'var(--fg-muted)',
-              borderColor: 'var(--border-brass)',
-              backgroundColor: 'var(--bg-elevated)',
-            }}
-          >
-            {showSource ? <Eye size={12} /> : <Code2 size={12} />}
-            <span>{showSource ? '查看渲染' : `查看 ${kind.toUpperCase()}`}</span>
-          </button>
+    <div className="w-full max-w-full">
+      {(allowSourceToggle || isInteractive) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+          {isInteractive ? (
+            <span
+              className="inline-flex items-center gap-1 text-[10px]"
+              style={{ color: 'var(--fg-muted)' }}
+            >
+              <Smartphone size={11} style={{ color: 'var(--brass)' }} />
+              <span>{interactiveMode ? '内置小手机 · 隔离安全交互中' : '内置小手机 · 静态兼容视图'}</span>
+            </span>
+          ) : (
+            <span />
+          )}
+
+          <div className="flex items-center gap-1.5 ml-auto">
+            {isInteractive && !showSource && (
+              <button
+                type="button"
+                onClick={() => setInteractiveMode((v) => !v)}
+                className="inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded border transition-colors whitespace-nowrap shrink-0 cursor-pointer active:scale-95 touch-manipulation"
+                style={{
+                  color: interactiveMode ? 'var(--accent)' : 'var(--fg-muted)',
+                  borderColor: interactiveMode ? 'var(--accent)' : 'var(--border-brass)',
+                  backgroundColor: 'var(--bg-elevated)',
+                }}
+              >
+                <ShieldCheck size={12} />
+                <span>{interactiveMode ? '切换静态视图' : '启用安全交互'}</span>
+              </button>
+            )}
+
+            {allowSourceToggle && (
+              <button
+                type="button"
+                onClick={() => setShowSource((v) => !v)}
+                className="inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded border transition-colors whitespace-nowrap shrink-0 cursor-pointer active:scale-95 touch-manipulation"
+                style={{
+                  color: 'var(--fg-muted)',
+                  borderColor: 'var(--border-brass)',
+                  backgroundColor: 'var(--bg-elevated)',
+                }}
+              >
+                {showSource ? <Eye size={12} /> : <Code2 size={12} />}
+                <span>{showSource ? '查看渲染' : `查看 ${kind.toUpperCase()}`}</span>
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -206,6 +430,16 @@ export function SandboxedPanel({
         >
           {content}
         </pre>
+      ) : interactiveMode && isInteractive ? (
+        <iframe
+          ref={iframeRef}
+          title="酒馆内置小手机沙盒预览"
+          sandbox="allow-scripts"
+          referrerPolicy="no-referrer"
+          srcDoc={interactiveSrcDoc}
+          className="w-full max-w-full border-0 rounded-xl bg-transparent block"
+          style={{ height: `${iframeHeight}px`, minHeight: '120px' }}
+        />
       ) : (
         <div ref={hostRef} className="w-full min-h-[24px]" />
       )}

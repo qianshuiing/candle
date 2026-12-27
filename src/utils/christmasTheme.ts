@@ -12,7 +12,7 @@ import type { GlobalCssScheme, GlobalStyleConfig } from '../types/nocturne';
 
 export const CHRISTMAS_SCHEME_ID = 'gcss-christmas-snow-cute';
 export const CHRISTMAS_SCHEME_NAME = '圣诞星雪 · 淡紫唯美';
-export const CHRISTMAS_CSS_MARKER = 'xmas-v8-pastel-lavender-mobile-cards';
+export const CHRISTMAS_CSS_MARKER = 'xmas-v9-pure-css-mobile-frames';
 
 export const CHRISTMAS_ASSETS = {
   chatBg: xmasChatBg,
@@ -96,15 +96,14 @@ export function buildChristmasGlobalCss(): string {
 #nocturne_app_header::before {
   content: "";
   position: absolute;
-  right: 78px;
-  bottom: -8px;
+  right: 74px;
+  bottom: -6px;
   width: 24px;
-  height: 28px;
-  background-image: url("${xmasCandyCaneCharm}");
-  background-size: contain;
-  background-repeat: no-repeat;
-  background-position: center;
-  filter: hue-rotate(-28deg) saturate(0.86) drop-shadow(0 4px 6px rgba(102, 72, 152, 0.26));
+  height: 16px;
+  background:
+    radial-gradient(circle 4px at 50% 50%, #fff6dc 0%, #e5be74 72%, #b5843c 100%),
+    conic-gradient(from 25deg at 50% 50%, transparent 0 28deg, #a782dc 28deg 145deg, transparent 145deg 208deg, #c6a6f0 208deg 325deg, transparent 325deg 360deg);
+  filter: drop-shadow(0 3px 6px rgba(102, 72, 152, 0.32));
   pointer-events: none;
   z-index: 5;
 }
@@ -112,9 +111,9 @@ export function buildChristmasGlobalCss(): string {
 @media (min-width: 640px) {
   #nocturne_app_header::before {
     right: clamp(96px, 14vw, 180px);
-    bottom: -11px;
-    width: 34px;
-    height: 38px;
+    bottom: -8px;
+    width: 30px;
+    height: 20px;
   }
 }
 
@@ -382,21 +381,27 @@ export function buildChristmasGlobalCss(): string {
   z-index: 1;
 }
 
+/* 纯 CSS 淡紫星霜苹果徽纹：手机端与桌面端等比清晰呈现，不再依赖贴图 */
 .nocturne-feature-card::after {
   content: "";
   position: absolute;
   right: 12px;
-  top: 44%;
-  width: 68px;
-  height: 74px;
+  top: 50%;
+  width: 58px;
+  height: 58px;
   z-index: 0;
-  transform: translateY(-50%) rotate(7deg);
-  background-image: url("${xmasBittenApple}");
-  background-size: contain;
-  background-position: center;
-  background-repeat: no-repeat;
-  filter: hue-rotate(-32deg) saturate(0.84) drop-shadow(0 6px 10px rgba(114, 82, 168, 0.16));
-  opacity: 0.36;
+  border-radius: 50%;
+  transform: translateY(-50%) rotate(8deg);
+  background:
+    radial-gradient(circle 10px at 82% 38%, rgba(252, 248, 255, 0.96) 0%, rgba(244, 236, 255, 0.92) 72%, transparent 78%),
+    radial-gradient(ellipse 6px 10px at 56% 12%, #c9a664 0%, #9b7638 68%, transparent 74%),
+    radial-gradient(circle at 36% 32%, rgba(255, 255, 255, 0.9) 0%, rgba(232, 214, 255, 0.72) 26%, rgba(164, 128, 224, 0.56) 62%, rgba(122, 86, 186, 0.48) 100%);
+  border: 1.5px solid rgba(226, 200, 146, 0.65);
+  box-shadow:
+    inset 0 2px 6px rgba(255, 255, 255, 0.8),
+    inset 0 -4px 8px rgba(108, 72, 168, 0.16),
+    0 8px 16px -8px rgba(108, 72, 168, 0.32);
+  opacity: 0.44;
   pointer-events: none;
   transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease;
 }
@@ -604,60 +609,71 @@ input[type="checkbox"]:checked::before {
   padding-top: 14px !important;
 }
 
-/* 底部输入框：立体头像框结构，将透明榭寄生与双金铃铛优雅框在双角 */
+/* 底部输入框：纯 CSS 淡紫霜雪香槟金双层边框（全端清晰适配，告别贴图裁切） */
 #nocturne_input_box {
   position: relative;
   overflow: visible !important;
   margin-top: 8px;
   padding-left: 14px !important;
   padding-right: 14px !important;
-  background: linear-gradient(180deg, rgba(254, 252, 255, 0.96) 0%, rgba(246, 241, 255, 0.94) 100%) !important;
-  border: 2px solid rgba(176, 146, 218, 0.68) !important;
+  background:
+    linear-gradient(180deg, rgba(254, 252, 255, 0.96) 0%, rgba(246, 241, 255, 0.94) 100%) padding-box,
+    linear-gradient(135deg, rgba(232, 202, 146, 0.88) 0%, rgba(168, 134, 224, 0.86) 45%, rgba(238, 220, 255, 0.92) 72%, rgba(212, 174, 110, 0.88) 100%) border-box !important;
+  border: 2px solid transparent !important;
   border-radius: 26px !important;
   backdrop-filter: blur(18px);
   box-shadow:
     0 18px 34px -16px rgba(102, 72, 152, 0.3),
-    0 0 0 3px rgba(232, 220, 252, 0.66),
+    0 0 0 3px rgba(232, 220, 252, 0.62),
     0 0 0 4.5px rgba(226, 206, 168, 0.36),
     inset 0 2px 0 #ffffff,
     inset 0 -3px 10px -6px rgba(154, 122, 204, 0.24) !important;
 }
 
-/* 手机端输入区与装饰角适配，防止贴边裁切或遮挡按钮 */
+/* 纯 CSS 双角冬青金铃霜雪徽章（手机与桌面全端自适应呈现） */
 #nocturne_input_box::before,
 #nocturne_input_box::after {
   content: "";
   position: absolute;
-  top: -15px;
-  width: 42px;
-  height: 42px;
-  background-image: url("${xmasMistletoeBellCorner}");
-  background-size: contain;
-  background-repeat: no-repeat;
-  background-position: center;
+  top: -11px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle 3.5px at 50% 48%, #fff8e2 0%, #ecc678 65%, #b98a3f 100%),
+    radial-gradient(circle 3px at 30% 34%, #c298f2 0%, #8f63cc 75%, transparent 82%),
+    radial-gradient(circle 3px at 70% 34%, #d6b6fc 0%, #a274dd 75%, transparent 82%),
+    conic-gradient(from 0deg, rgba(255, 252, 255, 0.95) 0deg 60deg, rgba(222, 202, 250, 0.88) 60deg 120deg, rgba(255, 244, 214, 0.92) 120deg 180deg, rgba(196, 168, 240, 0.88) 180deg 240deg, rgba(255, 252, 255, 0.95) 240deg 300deg, rgba(232, 206, 152, 0.9) 300deg 360deg);
+  border: 1.5px solid rgba(255, 252, 244, 0.96);
+  box-shadow:
+    0 4px 10px -2px rgba(96, 68, 132, 0.28),
+    0 0 0 2px rgba(212, 184, 244, 0.45),
+    inset 0 1px 2px rgba(255, 255, 255, 0.9);
   pointer-events: none;
   z-index: 4;
-  filter: drop-shadow(0 5px 8px rgba(96, 68, 132, 0.22));
-  transition: transform 0.3s ease;
+  transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.3s ease;
 }
 
 #nocturne_input_box::before {
-  left: -6px;
-  transform: rotate(-3deg);
+  left: -4px;
+  transform: rotate(-10deg);
 }
 
 #nocturne_input_box::after {
-  right: -6px;
-  transform: scaleX(-1) rotate(-3deg);
+  right: -4px;
+  transform: rotate(10deg);
 }
 
 @media (max-width: 639px) {
   #nocturne_app_header::before {
-    display: none !important;
+    right: 68px;
+    bottom: -5px;
+    width: 20px;
+    height: 13px;
   }
   .nocturne-tab-group {
     max-width: 100%;
-    padding: 8px !important;
+    padding: 10px 8px 8px !important;
     gap: 8px !important;
     border-radius: 18px !important;
     border-style: solid !important;
@@ -700,56 +716,71 @@ input[type="checkbox"]:checked::before {
   .nocturne-tab-btn-active svg {
     color: #fffdff !important;
   }
-  .nocturne-tab-btn::before,
+  /* 手机端保留小巧纯 CSS 糖霜蝴蝶结顶饰 */
+  .nocturne-tab-btn::before {
+    top: -3px;
+    width: 12px;
+    height: 4px;
+  }
   .nocturne-tab-btn::after {
     display: none !important;
   }
   .nocturne-feature-card {
     border-radius: 18px !important;
-    border-top: 3px solid rgba(154, 118, 214, 0.72) !important;
+    border-top: 2.5px solid rgba(154, 118, 214, 0.72) !important;
     background: linear-gradient(160deg, rgba(254, 252, 255, 0.96) 0%, rgba(245, 238, 255, 0.92) 100%) !important;
     box-shadow:
       0 10px 22px -14px rgba(102, 72, 152, 0.24),
       inset 0 1.5px 0 rgba(255, 255, 255, 0.96) !important;
   }
   .nocturne-feature-card::after {
-    display: none !important;
+    right: 8px;
+    width: 44px;
+    height: 44px;
+    opacity: 0.34;
   }
   #nocturne_input_container {
-    padding-left: 10px !important;
-    padding-right: 10px !important;
-    padding-top: 12px !important;
+    padding-left: 12px !important;
+    padding-right: 12px !important;
+    padding-top: 14px !important;
   }
   #nocturne_input_box {
-    margin-top: 0 !important;
-    padding-left: 10px !important;
-    padding-right: 10px !important;
+    margin-top: 2px !important;
+    padding-left: 12px !important;
+    padding-right: 12px !important;
     border-radius: 22px !important;
-    border: 1.5px solid rgba(164, 132, 214, 0.72) !important;
     box-shadow:
       0 12px 26px -12px rgba(102, 72, 152, 0.32),
-      0 0 0 3px rgba(232, 220, 252, 0.62),
-      0 0 0 4.5px rgba(226, 206, 168, 0.4),
+      0 0 0 2.5px rgba(232, 220, 252, 0.62),
+      0 0 0 4px rgba(226, 206, 168, 0.42),
       inset 0 2px 0 #ffffff !important;
   }
   #nocturne_input_box::before,
   #nocturne_input_box::after {
-    display: none !important;
+    top: -10px;
+    width: 22px;
+    height: 22px;
+  }
+  #nocturne_input_box::before {
+    left: -3px;
+  }
+  #nocturne_input_box::after {
+    right: -3px;
   }
 }
 
 @media (min-width: 640px) {
   #nocturne_input_box::before,
   #nocturne_input_box::after {
-    top: -24px;
-    width: 68px;
-    height: 68px;
+    top: -15px;
+    width: 34px;
+    height: 34px;
   }
   #nocturne_input_box::before {
-    left: -18px;
+    left: -8px;
   }
   #nocturne_input_box::after {
-    right: -18px;
+    right: -8px;
   }
 }
 
@@ -763,11 +794,11 @@ input[type="checkbox"]:checked::before {
 }
 
 #nocturne_input_box:focus-within::before {
-  transform: rotate(-6deg) scale(1.04);
+  transform: rotate(-14deg) scale(1.08);
 }
 
 #nocturne_input_box:focus-within::after {
-  transform: scaleX(-1) rotate(-6deg) scale(1.04);
+  transform: rotate(14deg) scale(1.08);
 }
 
 #nocturne_input_box button {
@@ -789,14 +820,19 @@ input[type="checkbox"]:checked::before {
   color: #4b316e !important;
 }
 
+/* 纯 CSS 淡紫香槟金立体双环头像框（手机与桌面全尺寸自适应） */
 .nocturne-avatar-3d,
 .nocturne-chat-avatar,
 .nocturne-message-avatar {
-  border: 1.5px solid #cba868 !important;
+  border: 2px solid transparent !important;
+  background:
+    linear-gradient(#fcfaff, #fcfaff) padding-box,
+    conic-gradient(from 35deg, #fff6dc 0deg, #b898e8 95deg, #f6e0ae 185deg, #9a74d4 275deg, #fff6dc 360deg) border-box !important;
   box-shadow:
-    0 8px 18px -6px rgba(98, 68, 148, 0.36),
-    0 0 0 2.5px rgba(226, 206, 248, 0.56),
-    inset 0 1px 0 rgba(255, 255, 255, 0.7) !important;
+    0 0 0 1.5px rgba(244, 228, 192, 0.72),
+    0 0 0 3px rgba(196, 168, 240, 0.28),
+    0 6px 14px -5px rgba(98, 68, 148, 0.36) !important;
+  color: #6b48a4 !important;
 }
 
 /* 淡紫糖霜滚动条 */

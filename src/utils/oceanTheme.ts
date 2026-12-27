@@ -8,7 +8,7 @@ import type { GlobalCssScheme, GlobalStyleConfig } from '../types/nocturne';
 
 export const OCEAN_SCHEME_ID = 'gcss-ocean-mermaid-cute';
 export const OCEAN_SCHEME_NAME = '碧海汐梦 · 幻光人鱼';
-export const OCEAN_CSS_MARKER = 'ocean-v3-waves-mermaid-mobile-cards';
+export const OCEAN_CSS_MARKER = 'ocean-v4-pure-css-mobile-frames';
 
 export const OCEAN_ASSETS = {
   chatBg: oceanChatBg,
@@ -60,6 +60,22 @@ export function buildOceanGlobalCss(): string {
   -webkit-backdrop-filter: blur(8px);
   border-bottom: none !important;
   box-shadow: 0 10px 26px -14px rgba(26, 118, 148, 0.34), inset 0 -1px 0 rgba(255, 255, 255, 0.9);
+}
+
+#nocturne_app_header::before {
+  content: "";
+  position: absolute;
+  right: 76px;
+  bottom: -5px;
+  width: 22px;
+  height: 14px;
+  border-radius: 50% 50% 35% 35%;
+  background:
+    radial-gradient(circle 4px at 50% 52%, #ffffff 0%, #d2f6ff 58%, #68c6e4 100%),
+    conic-gradient(from -65deg at 50% 90%, rgba(255, 255, 255, 0.94) 0deg 26deg, rgba(162, 226, 248, 0.78) 26deg 52deg, rgba(224, 204, 252, 0.75) 52deg 78deg, transparent 78deg 360deg);
+  filter: drop-shadow(0 3px 6px rgba(26, 108, 134, 0.3));
+  pointer-events: none;
+  z-index: 4;
 }
 
 #nocturne_app_header::after {
@@ -271,26 +287,27 @@ export function buildOceanGlobalCss(): string {
   z-index: 3;
 }
 
+/* 纯 CSS 人鱼尾冠珠光顶饰（全端等比呈现，告别贴图丢失） */
 .nocturne-tab-btn-active::before {
   content: "";
   position: absolute;
-  top: -21px;
+  top: -9px;
   left: 50%;
-  width: 56px;
-  height: 27px;
+  width: 30px;
+  height: 11px;
   transform: translateX(-50%);
-  background-image: url("${oceanMermaid}");
-  background-size: contain;
-  background-repeat: no-repeat;
-  background-position: center bottom;
+  background:
+    radial-gradient(circle 3.5px at 50% 62%, #fffdf8 0%, #c8f2ff 68%, #68c6e4 100%),
+    conic-gradient(from 190deg at 50% 100%, transparent 0deg 20deg, #98e4f6 20deg 72deg, #d8c8ff 72deg 108deg, #74cfe8 108deg 160deg, transparent 160deg 360deg);
+  clip-path: polygon(0% 30%, 26% 10%, 50% 58%, 74% 10%, 100% 30%, 66% 100%, 34% 100%);
   pointer-events: none;
   z-index: 4;
-  filter: drop-shadow(0 3px 5px rgba(16, 86, 114, 0.28));
+  filter: drop-shadow(0 2px 4px rgba(16, 86, 114, 0.34));
   transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .nocturne-tab-btn-active:hover::before {
-  transform: translateX(-50%) translateY(-2px) scale(1.06);
+  transform: translateX(-50%) translateY(-2px) scale(1.08);
 }
 
 .nocturne-tab-btn-active span,
@@ -331,21 +348,27 @@ export function buildOceanGlobalCss(): string {
   z-index: 1;
 }
 
+/* 纯 CSS 虹彩水泡簇徽纹：手机与桌面全端清晰清透 */
 .nocturne-feature-card::after {
   content: "";
   position: absolute;
   right: 12px;
-  top: 46%;
-  width: 72px;
-  height: 72px;
+  top: 50%;
+  width: 58px;
+  height: 58px;
   z-index: 0;
+  border-radius: 50%;
   transform: translateY(-50%);
-  background-image: url("${oceanBubble}");
-  background-size: contain;
-  background-position: center;
-  background-repeat: no-repeat;
-  filter: drop-shadow(0 6px 10px rgba(32, 128, 162, 0.16));
-  opacity: 0.46;
+  background:
+    radial-gradient(circle 4.5px at 32% 28%, rgba(255, 255, 255, 0.96) 0%, rgba(255, 255, 255, 0.3) 65%, transparent 74%),
+    radial-gradient(circle 10px at 78% 22%, rgba(255, 255, 255, 0.85) 0%, rgba(212, 200, 255, 0.4) 55%, rgba(128, 214, 240, 0.5) 82%, transparent 88%),
+    radial-gradient(circle at 38% 36%, rgba(255, 255, 255, 0.65) 0%, rgba(178, 238, 252, 0.34) 44%, rgba(212, 200, 255, 0.42) 72%, rgba(86, 196, 224, 0.55) 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.88);
+  box-shadow:
+    inset 0 2px 10px rgba(255, 255, 255, 0.92),
+    inset -4px -5px 12px rgba(132, 186, 232, 0.34),
+    0 6px 14px -6px rgba(32, 128, 162, 0.28);
+  opacity: 0.62;
   pointer-events: none;
   transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease;
 }
@@ -554,66 +577,71 @@ input[type="checkbox"]:checked::before {
   padding-bottom: max(18px, env(safe-area-inset-bottom)) !important;
 }
 
-/* 底部输入框：立体头像框结构，左侧珊瑚+海草，右侧珍珠贝壳+海星+海草 */
+/* 底部输入框：纯 CSS 珠光海璃双层边框（全端清晰自适应，告别贴图裁切） */
 #nocturne_input_box {
   position: relative;
   overflow: visible !important;
-  margin-top: 6px;
-  padding-left: 16px !important;
-  padding-right: 16px !important;
-  background: linear-gradient(180deg, rgba(252, 255, 255, 0.96) 0%, rgba(238, 250, 255, 0.94) 100%) !important;
-  border: 2px solid rgba(112, 198, 220, 0.72) !important;
+  margin-top: 8px;
+  padding-left: 14px !important;
+  padding-right: 14px !important;
+  background:
+    linear-gradient(180deg, rgba(252, 255, 255, 0.96) 0%, rgba(238, 250, 255, 0.94) 100%) padding-box,
+    linear-gradient(135deg, rgba(132, 218, 240, 0.92) 0%, rgba(214, 196, 252, 0.88) 48%, rgba(255, 224, 212, 0.85) 76%, rgba(102, 198, 224, 0.92) 100%) border-box !important;
+  border: 2px solid transparent !important;
   border-radius: 26px !important;
   backdrop-filter: blur(18px);
   box-shadow:
     0 18px 34px -16px rgba(24, 114, 144, 0.3),
-    0 0 0 3px rgba(206, 242, 252, 0.68),
+    0 0 0 3px rgba(206, 242, 252, 0.64),
     0 0 0 4.5px rgba(226, 206, 250, 0.4),
     inset 0 2px 0 #ffffff,
     inset 0 -3px 10px -6px rgba(96, 184, 208, 0.24) !important;
 }
 
-/* 左侧：珊瑚、淡紫管珊瑚、海草与珍珠气泡 */
+/* 左侧：纯 CSS 珊瑚粉紫浪花水泡角饰 */
 #nocturne_input_box::before {
   content: "";
   position: absolute;
-  bottom: -10px;
-  left: -6px;
-  width: 42px;
-  height: 56px;
-  background-image: url("${oceanCoralLeft}");
-  background-size: contain;
-  background-repeat: no-repeat;
-  background-position: left bottom;
+  bottom: -7px;
+  left: -4px;
+  width: 28px;
+  height: 28px;
+  border-radius: 56% 44% 62% 38%;
+  background:
+    radial-gradient(circle 4.5px at 32% 26%, #ffffff 0%, rgba(182, 240, 255, 0.68) 64%, transparent 72%),
+    radial-gradient(circle 4px at 70% 34%, #ffffff 0%, rgba(218, 202, 255, 0.72) 66%, transparent 74%),
+    conic-gradient(from 215deg at 45% 88%, #ff9ea8 0deg 34deg, #62c4ac 34deg 52deg, #c6a6f5 52deg 96deg, #52b6a4 96deg 118deg, #ffbcc0 118deg 152deg, transparent 152deg 360deg);
+  filter: drop-shadow(0 3px 6px rgba(26, 108, 134, 0.28));
   pointer-events: none;
   z-index: 4;
-  filter: drop-shadow(0 5px 8px rgba(26, 108, 134, 0.22));
   transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* 右侧：虹彩贝壳、发光珍珠、海星与摇曳海草 */
+/* 右侧：纯 CSS 虹彩扇贝与发光珍珠角饰 */
 #nocturne_input_box::after {
   content: "";
   position: absolute;
-  bottom: -10px;
-  right: -6px;
-  width: 52px;
-  height: 52px;
-  background-image: url("${oceanShellRight}");
-  background-size: contain;
-  background-repeat: no-repeat;
-  background-position: right bottom;
+  bottom: -7px;
+  right: -4px;
+  width: 30px;
+  height: 26px;
+  border-radius: 50% 50% 24% 24% / 74% 74% 26% 26%;
+  background:
+    radial-gradient(circle 5px at 50% 66%, #fffdf8 0%, #f2eaff 54%, #9ad8f0 94%, transparent 100%),
+    repeating-conic-gradient(from -70deg at 50% 92%, rgba(255, 255, 255, 0.94) 0deg 14deg, rgba(164, 224, 248, 0.78) 14deg 28deg, rgba(226, 204, 252, 0.78) 28deg 42deg);
+  border: 1.5px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 4px 10px -2px rgba(26, 108, 134, 0.28);
   pointer-events: none;
   z-index: 4;
-  filter: drop-shadow(0 5px 8px rgba(26, 108, 134, 0.22));
   transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @media (max-width: 639px) {
   .nocturne-tab-group {
     max-width: 100%;
-    padding: 8px !important;
-    gap: 8px !important;
+    padding: 14px 8px 8px !important;
+    column-gap: 8px !important;
+    row-gap: 16px !important;
     border-radius: 18px !important;
     border-style: solid !important;
     border-color: rgba(108, 194, 218, 0.56) !important;
@@ -655,41 +683,54 @@ input[type="checkbox"]:checked::before {
   .nocturne-tab-btn-active svg {
     color: #f8feff !important;
   }
+  /* 手机端保留人鱼尾冠珠光顶饰！ */
   .nocturne-tab-btn-active::before {
-    display: none !important;
+    top: -8px;
+    width: 24px;
+    height: 9px;
   }
   .nocturne-feature-card {
     border-radius: 18px !important;
-    border-top: 3px solid rgba(45, 166, 200, 0.78) !important;
+    border-top: 2.5px solid rgba(45, 166, 200, 0.78) !important;
     background: linear-gradient(160deg, rgba(253, 255, 255, 0.96) 0%, rgba(232, 249, 255, 0.9) 65%, rgba(240, 236, 255, 0.88) 100%) !important;
     box-shadow:
       0 10px 22px -14px rgba(26, 118, 148, 0.24),
       inset 0 1.5px 0 rgba(255, 255, 255, 0.96) !important;
   }
   .nocturne-feature-card::after {
-    display: none !important;
+    right: 8px;
+    width: 44px;
+    height: 44px;
+    opacity: 0.5;
   }
   #nocturne_input_container {
-    padding-left: 10px !important;
-    padding-right: 10px !important;
-    padding-top: 12px !important;
-    padding-bottom: max(16px, env(safe-area-inset-bottom)) !important;
+    padding-left: 12px !important;
+    padding-right: 12px !important;
+    padding-top: 14px !important;
+    padding-bottom: max(18px, env(safe-area-inset-bottom)) !important;
   }
   #nocturne_input_box {
-    margin-top: 0 !important;
-    padding-left: 10px !important;
-    padding-right: 10px !important;
+    margin-top: 2px !important;
+    padding-left: 12px !important;
+    padding-right: 12px !important;
     border-radius: 22px !important;
-    border: 1.5px solid rgba(108, 194, 218, 0.74) !important;
     box-shadow:
       0 12px 26px -12px rgba(24, 114, 144, 0.3),
-      0 0 0 3px rgba(206, 242, 252, 0.68),
-      0 0 0 4.5px rgba(226, 206, 250, 0.42),
+      0 0 0 2.5px rgba(206, 242, 252, 0.68),
+      0 0 0 4px rgba(226, 206, 250, 0.42),
       inset 0 2px 0 #ffffff !important;
   }
-  #nocturne_input_box::before,
+  #nocturne_input_box::before {
+    bottom: -6px;
+    left: -3px;
+    width: 22px;
+    height: 22px;
+  }
   #nocturne_input_box::after {
-    display: none !important;
+    bottom: -6px;
+    right: -3px;
+    width: 24px;
+    height: 20px;
   }
 }
 
@@ -698,16 +739,16 @@ input[type="checkbox"]:checked::before {
     background-size: cover, auto 108% !important;
   }
   #nocturne_input_box::before {
-    bottom: -18px;
-    left: -20px;
-    width: 74px;
-    height: 100px;
+    bottom: -9px;
+    left: -8px;
+    width: 36px;
+    height: 36px;
   }
   #nocturne_input_box::after {
-    bottom: -18px;
-    right: -20px;
-    width: 90px;
-    height: 92px;
+    bottom: -9px;
+    right: -8px;
+    width: 38px;
+    height: 32px;
   }
 }
 
@@ -747,14 +788,19 @@ input[type="checkbox"]:checked::before {
   color: #20526a !important;
 }
 
+/* 纯 CSS 虹彩珍珠贝光双环头像框（手机与桌面全尺寸自适应） */
 .nocturne-avatar-3d,
 .nocturne-chat-avatar,
 .nocturne-message-avatar {
-  border: 1.5px solid #c8a86a !important;
+  border: 2px solid transparent !important;
+  background:
+    linear-gradient(#f4fcff, #f4fcff) padding-box,
+    conic-gradient(from 25deg, #ffffff 0deg, #72d8f2 88deg, #d8c8ff 176deg, #ffdad6 248deg, #64cbe6 320deg, #ffffff 360deg) border-box !important;
   box-shadow:
-    0 8px 18px -6px rgba(24, 108, 138, 0.32),
-    0 0 0 2.5px rgba(176, 236, 248, 0.56),
-    inset 0 1px 0 rgba(255, 255, 255, 0.75) !important;
+    0 0 0 1.5px rgba(244, 228, 192, 0.72),
+    0 0 0 3px rgba(154, 228, 246, 0.34),
+    0 6px 14px -5px rgba(24, 108, 138, 0.34) !important;
+  color: #167c9a !important;
 }
 
 /* 碧海珍珠滚动条 */

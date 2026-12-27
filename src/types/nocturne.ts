@@ -43,6 +43,7 @@ export interface RegexRule {
   scope: 'display' | 'prompt';
   enabled: boolean;
   description?: string;
+  trimStrings?: string[];
 }
 
 export interface CastMember {
@@ -523,5 +524,6 @@ export type ParsedSegment =
   | { type: 'message'; content: string }
   | { type: 'scenario'; content: string }
   | { type: 'system'; content: string }
+  | { type: 'phone'; tag: string; content: string }
   | { type: 'html'; content: string }
   | { type: 'svg'; content: string };

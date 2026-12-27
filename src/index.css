@@ -491,6 +491,306 @@ html.style-cyber:not(.dark) {
   animation: inkFadeOut 0.7s ease-out forwards;
 }
 
+/* ====== 高级电影感开屏动画关键帧（仅动画 transform / opacity / filter） ====== */
+@keyframes splashKenBurns {
+  0% {
+    transform: scale(1.075);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes splashKenBurnsBlur {
+  0% {
+    transform: scale(1.12);
+  }
+  100% {
+    transform: scale(1.06);
+  }
+}
+
+@keyframes splashVeilLift {
+  0% {
+    opacity: 0.92;
+  }
+  30% {
+    opacity: 0.68;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes splashMastheadReveal {
+  0% {
+    opacity: 0;
+    filter: blur(8px);
+    transform: translate3d(-50%, 14px, 0) scale(0.975);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0);
+    transform: translate3d(-50%, 0, 0) scale(1);
+  }
+}
+
+@keyframes splashRuleExpand {
+  0% {
+    opacity: 0;
+    transform: scaleX(0);
+  }
+  100% {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
+@keyframes splashBreathHalo {
+  0%, 100% {
+    opacity: 0.24;
+    transform: scale(0.94);
+  }
+  50% {
+    opacity: 0.56;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes splashSealImpact {
+  0% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  20% {
+    transform: scale(0.996) translate3d(0, 2px, 0);
+  }
+  45% {
+    transform: scale(1.002) translate3d(0, -1px, 0);
+  }
+  75% {
+    transform: scale(0.999) translate3d(0, 0.5px, 0);
+  }
+  100% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes splashSealShockwave {
+  0% {
+    opacity: 0.85;
+    transform: scale(0.55);
+  }
+  60% {
+    opacity: 0.36;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.45);
+  }
+}
+
+@keyframes splashSheenSweep {
+  0% {
+    opacity: 0;
+    transform: translate3d(-120%, 0, 0) skewX(-18deg);
+  }
+  25% {
+    opacity: 0.72;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(160%, 0, 0) skewX(-18deg);
+  }
+}
+
+@keyframes splashGlassSheen {
+  0%, 14% {
+    opacity: 0;
+    transform: translate3d(-120%, 0, 0) skewX(-20deg);
+  }
+  28% {
+    opacity: 0.28;
+  }
+  46% {
+    opacity: 0;
+    transform: translate3d(240%, 0, 0) skewX(-20deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(240%, 0, 0) skewX(-20deg);
+  }
+}
+
+@keyframes splashPetalDrift {
+  0% {
+    opacity: 0;
+    transform: translate3d(-18px, -16px, 0) rotate(0deg) scale(0.75);
+  }
+  18% {
+    opacity: 0.58;
+  }
+  80% {
+    opacity: 0.42;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(84px, 120px, 0) rotate(138deg) scale(1);
+  }
+}
+
+@keyframes splashDustFloat {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.7);
+  }
+  25% {
+    opacity: 0.62;
+  }
+  75% {
+    opacity: 0.34;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(22px, -48px, 0) scale(1.1);
+  }
+}
+
+@keyframes splashCyberCharIn {
+  0% {
+    opacity: 0;
+    filter: blur(4px);
+    transform: translate3d(0, 6px, 0) scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0);
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes splashSpinSlow {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes splashApertureBloom {
+  0% {
+    opacity: 0;
+    transform: scale(0.32);
+  }
+  38% {
+    opacity: 0.8;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.8);
+  }
+}
+
+@keyframes splashFlourishDraw {
+  0% {
+    stroke-dashoffset: 180;
+    opacity: 0.15;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+.animate-splash-ken-burns {
+  animation: splashKenBurns 3.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-splash-ken-burns-blur {
+  animation: splashKenBurnsBlur 3.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-splash-veil-lift {
+  animation: splashVeilLift 1.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-splash-masthead {
+  animation: splashMastheadReveal 1.15s cubic-bezier(0.16, 1, 0.3, 1) 0.18s both;
+}
+
+.animate-splash-rule {
+  animation: splashRuleExpand 0.95s cubic-bezier(0.16, 1, 0.3, 1) 0.38s both;
+  transform-origin: center;
+}
+
+.animate-splash-breath-halo {
+  animation: splashBreathHalo 3.2s ease-in-out infinite;
+}
+
+.animate-splash-seal-impact {
+  animation: splashSealImpact 0.42s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+.animate-splash-shockwave {
+  animation: splashSealShockwave 0.9s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-splash-shockwave-delay {
+  animation: splashSealShockwave 1.05s cubic-bezier(0.16, 1, 0.3, 1) 0.14s forwards;
+}
+
+.animate-splash-sheen {
+  animation: splashSheenSweep 1.15s cubic-bezier(0.22, 1, 0.36, 1) 0.08s forwards;
+}
+
+.animate-splash-glass-sheen {
+  animation: splashGlassSheen 7.2s ease-in-out infinite;
+}
+
+.animate-splash-petal {
+  animation: splashPetalDrift 9.5s ease-in-out infinite;
+}
+
+.animate-splash-dust {
+  animation: splashDustFloat 7.4s ease-in-out infinite;
+}
+
+.animate-splash-char-in {
+  animation: splashCyberCharIn 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-splash-spin-slow {
+  animation: splashSpinSlow 16s linear infinite;
+}
+
+.animate-splash-spin-reverse {
+  animation: splashSpinSlow 22s linear infinite reverse;
+}
+
+.animate-splash-aperture {
+  animation: splashApertureBloom 1.1s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-splash-flourish {
+  stroke-dasharray: 180;
+  animation: splashFlourishDraw 0.95s cubic-bezier(0.22, 1, 0.36, 1) 0.12s both;
+}
+
+.nocturne-splash-grain {
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.04) 0.7px, transparent 0.7px),
+    radial-gradient(rgba(0, 0, 0, 0.05) 0.7px, transparent 0.7px);
+  background-size: 6px 6px, 9px 9px;
+  background-position: 0 0, 3px 4px;
+}
+
+.nocturne-splash-exit {
+  transform: scale(1.045);
+  opacity: 0;
+  filter: blur(2.5px);
+}
+
+
 /* 细致的古书滚动条 */
 ::-webkit-scrollbar {
   width: 6px;
@@ -804,7 +1104,29 @@ html.style-chinese #nocturne_chat_root .nocturne-system-note {
   .animate-ink-fade-out,
   .animate-cyber-scan,
   .animate-cyber-cursor,
-  .animate-cyber-breathe {
+  .animate-cyber-breathe,
+  .animate-splash-ken-burns,
+  .animate-splash-ken-burns-blur,
+  .animate-splash-veil-lift,
+  .animate-splash-masthead,
+  .animate-splash-rule,
+  .animate-splash-breath-halo,
+  .animate-splash-seal-impact,
+  .animate-splash-shockwave,
+  .animate-splash-shockwave-delay,
+  .animate-splash-sheen,
+  .animate-splash-glass-sheen,
+  .animate-splash-petal,
+  .animate-splash-dust,
+  .animate-splash-char-in,
+  .animate-splash-spin-slow,
+  .animate-splash-spin-reverse,
+  .animate-splash-aperture,
+  .animate-splash-flourish {
     animation: none !important;
+  }
+  .nocturne-splash-exit {
+    transform: none !important;
+    filter: none !important;
   }
 }

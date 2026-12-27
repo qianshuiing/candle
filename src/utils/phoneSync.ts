@@ -12,9 +12,12 @@ const PHONE_CUE_BRACKET_RE =
 const PHONE_CUE_LINE_RE =
   /^\s*(?:回复(?:消息|微信|短信)|回消息|发(?:送)?(?:消息|微信|短信)|手机(?:回复|消息))\s*[：:]\s*(.+?)\s*$/gm;
 
+const PHONE_TAG_EXTRACT_RE =
+  /<(?:wechat|sms|phone|qq)(?:\s[^>]*)?>([\s\S]{1,800}?)<\/(?:wechat|sms|phone|qq)>/gi;
+
 /**
  * 从普通（线下）聊天室消息中识别用户/角色通过手机发送或回复的线上消息片段，
- * 例如：（回复消息：知道了吗？）、[发微信：我快到了]、短信：晚点见。
+ * 例如：（回复消息：知道了吗？）、[发微信：我快到了]、短信：晚点见，以及酒馆 <wechat>/<sms>/<phone> 块。
  */
 export function extractPhoneCues(rawText: string): string[] {
   if (!rawText) return [];
@@ -22,7 +25,11 @@ export function extractPhoneCues(rawText: string): string[] {
   const seen = new Set<string>();
 
   const pushUnique = (val: string) => {
-    const cleaned = val.trim();
+    const cleaned = val
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 260);
     if (!cleaned || seen.has(cleaned)) return;
     seen.add(cleaned);
     results.push(cleaned);
@@ -32,6 +39,20 @@ export function extractPhoneCues(rawText: string): string[] {
   let m: RegExpExecArray | null;
   while ((m = PHONE_CUE_BRACKET_RE.exec(rawText)) !== null) {
     if (m[1]) pushUnique(m[1]);
+  }
+
+  PHONE_TAG_EXTRACT_RE.lastIndex = 0;
+  while ((m = PHONE_TAG_EXTRACT_RE.exec(rawText)) !== null) {
+    const inner = (m[1] || '').trim();
+    if (!inner || /<(?:div|style|script|section)\b/i.test(inner)) continue;
+    const lines = inner
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .slice(0, 6);
+    for (const line of lines) {
+      pushUnique(line);
+    }
   }
 
   if (results.length === 0) {
