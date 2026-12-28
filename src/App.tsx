@@ -14,12 +14,15 @@ import { AvatarFrameProvider, FramedAvatar } from './components/AvatarFrameConte
 import { BrandEmblem } from './components/BrandEmblem';
 import { CharacterEditorView } from './components/CharacterEditorView';
 import { ChatView } from './components/ChatView';
+import { FloatingMusicPlayer } from './components/FloatingMusicPlayer';
 import { LibraryView } from './components/LibraryView';
+import { MusicPlayerProvider } from './components/MusicPlayerContext';
 import { SettingsView } from './components/SettingsView';
 import { SplashSignature } from './components/SplashSignature';
 import { UserProfileView } from './components/UserProfileView';
 import { WorldbookView } from './components/WorldbookView';
 import { LEI_CHARACTER_ID } from './data/defaults';
+import { createDefaultMusicPlayerState } from './utils/musicStore';
 import {
   buildChristmasGlobalCss,
   CHRISTMAS_CSS_MARKER,
@@ -41,6 +44,7 @@ import type {
   ChatSession,
   GlobalCssScheme,
   GlobalStyleConfig,
+  MusicPlayerState,
   NocturneDatabase,
   SettingsTab,
 } from './types/nocturne';
@@ -459,6 +463,13 @@ export default function App() {
     }));
   };
 
+  const handleUpdateMusic = (updater: (prev: MusicPlayerState) => MusicPlayerState) => {
+    setDb((prev) => ({
+      ...prev,
+      musicPlayer: updater(prev.musicPlayer ?? createDefaultMusicPlayerState()),
+    }));
+  };
+
   const handleSaveThemeScheme = (name: string, css: string) => {
     const cleanName = name.trim() || '泪的星冕美化方案';
     const scheme: GlobalCssScheme = {
@@ -561,8 +572,10 @@ export default function App() {
     </div>
   ) : null;
 
+  let pageContent: React.ReactNode;
+
   if (route === 'splash') {
-    return (
+    pageContent = (
       <SplashSignature
         initialName={db.profile.signatureName}
         initialSignatureDataUrl={db.profile.signatureDataUrl}
@@ -577,9 +590,7 @@ export default function App() {
         }}
       />
     );
-  }
-
-  if (route === 'chat' && activeCharacter) {
+  } else if (route === 'chat' && activeCharacter) {
     const currentSession = ensureCharacterSession(db, activeCharacter);
     const enabledGroupIds = new Set(
       db.regexGroups.filter((g) => g.enabled).map((g) => g.id)
@@ -587,7 +598,7 @@ export default function App() {
     const activeGlobalRegexRules = db.regexRules.filter(
       (r) => !r.groupId || enabledGroupIds.has(r.groupId)
     );
-    return (
+    pageContent = (
       <AvatarFrameProvider value={db.styleConfig.avatarFrameBinding}>
       <div id="nocturne_app_shell" className="fixed inset-0 flex flex-col w-full overflow-hidden">
         {scopedGlobalCss && <style id="nocturne-global-custom-css">{scopedGlobalCss}</style>}
@@ -723,9 +734,8 @@ export default function App() {
       </div>
       </AvatarFrameProvider>
     );
-  }
-
-  return (
+  } else {
+    pageContent = (
     <AvatarFrameProvider value={db.styleConfig.avatarFrameBinding}>
     <div
       id="nocturne_app_shell"
@@ -1284,5 +1294,17 @@ export default function App() {
       {livePreviewBanner}
     </div>
     </AvatarFrameProvider>
+    );
+  }
+
+  return (
+    <MusicPlayerProvider value={db.musicPlayer} onChange={handleUpdateMusic}>
+      {pageContent}
+      <FloatingMusicPlayer
+        visible={route !== 'splash'}
+        appTheme={db.styleConfig.theme}
+        themeStyle={db.styleConfig.themeStyle}
+      />
+    </MusicPlayerProvider>
   );
 }

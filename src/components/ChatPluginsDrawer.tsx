@@ -6,6 +6,7 @@ import {
   Image as ImageIcon,
   Images,
   Mic,
+  Music2,
   Pin,
   Plus,
   Send,
@@ -17,6 +18,8 @@ import {
   Zap,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { useMusicPlayer } from './MusicPlayerContext';
+import { MusicPluginTab } from './MusicPluginTab';
 import type {
   GalleryAlbum,
   GalleryItem,
@@ -27,7 +30,7 @@ import type {
 } from '../types/nocturne';
 import { generateId } from '../utils/storage';
 
-export type PluginPanelTab = 'hub' | 'image' | 'gallery' | 'voice' | 'commands';
+export type PluginPanelTab = 'hub' | 'image' | 'gallery' | 'voice' | 'commands' | 'music';
 
 interface ChatPluginsTrayProps {
   open: boolean;
@@ -94,6 +97,7 @@ export function ChatPluginsTray({
   streaming,
   onOpenApiSettings,
 }: ChatPluginsTrayProps) {
+  const { state: musicState, isPlaying: musicIsPlaying } = useMusicPlayer();
   const [tab, setTab] = useState<PluginPanelTab>(initialTab);
   const [customScene, setCustomScene] = useState('');
   const [selectedAlbumId, setSelectedAlbumId] = useState<string>('all');
@@ -322,6 +326,7 @@ export function ChatPluginsTray({
               {tab === 'gallery' && `全局图库（${galleryItems.length}）`}
               {tab === 'voice' && '语音设置（全局音色）'}
               {tab === 'commands' && `快捷指令（全局 · 已固定 ${Math.min(pinnedCount, 5)}/5）`}
+              {tab === 'music' && '音乐播放器（可悬浮美化）'}
             </h3>
           </div>
           <button
@@ -367,7 +372,7 @@ export function ChatPluginsTray({
 
         {/* ==================== 微信/QQ 风格图标宫格 ==================== */}
         {tab === 'hub' && (
-          <div className="grid grid-cols-3 sm:grid-cols-6 gap-y-3.5 gap-x-2 max-w-[580px] mx-auto px-0.5">
+          <div className="grid grid-cols-4 sm:grid-cols-7 gap-y-3.5 gap-x-1.5 sm:gap-x-2 max-w-[660px] mx-auto px-0.5">
             <button
               type="button"
               onClick={() => setTab('commands')}
@@ -491,8 +496,41 @@ export function ChatPluginsTray({
                 接口设置
               </span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => setTab('music')}
+              className="flex flex-col items-center gap-1.5 group cursor-pointer touch-manipulation"
+              title="音乐播放器：支持直链、本地音频与可美化悬浮窗"
+            >
+              <span
+                className="w-14 h-14 rounded-2xl border flex items-center justify-center transition-transform duration-150 group-hover:-translate-y-0.5 group-active:scale-95"
+                style={{
+                  backgroundColor:
+                    musicState.floatEnabled || musicIsPlaying
+                      ? 'var(--brass-glow)'
+                      : 'var(--bg-elevated)',
+                  borderColor:
+                    musicState.floatEnabled || musicIsPlaying
+                      ? 'var(--accent)'
+                      : 'var(--border-brass)',
+                  color:
+                    musicState.floatEnabled || musicIsPlaying
+                      ? 'var(--accent)'
+                      : 'var(--brass)',
+                }}
+              >
+                <Music2 size={24} strokeWidth={1.7} />
+              </span>
+              <span className="text-[11px] leading-tight" style={{ color: 'var(--fg-secondary)' }}>
+                音乐{musicState.tracks.length > 0 ? ` (${musicState.tracks.length})` : ''}
+              </span>
+            </button>
           </div>
         )}
+
+        {/* ==================== 音乐播放器插件 ==================== */}
+        {tab === 'music' && <MusicPluginTab />}
 
           {/* ==================== 生图插件 ==================== */}
           {tab === 'image' && (

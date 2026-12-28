@@ -1,6 +1,7 @@
 import { createDefaultDatabase } from '../data/defaults';
 import type { NocturneDatabase } from '../types/nocturne';
 import { idbGetDatabase, idbSetDatabase } from './idb';
+import { normalizeMusicPlayerState } from './musicStore';
 
 const STORAGE_KEY = 'nocturne_atelier_db_v1';
 const MIRROR_LIMIT_BYTES = 3.5 * 1024 * 1024;
@@ -480,6 +481,7 @@ function mergeWithDefaults(
                 : new Date().toISOString(),
           }))
       : fallback.quickCommands,
+    musicPlayer: normalizeMusicPlayerState(input.musicPlayer),
   };
 }
 

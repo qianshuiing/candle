@@ -531,6 +531,47 @@ export interface ModelConfig {
   apiBindings?: Record<ApiPurpose, ApiPurposeBinding>;
 }
 
+export type MusicTrackSource = 'url' | 'upload';
+
+export interface MusicTrack {
+  id: string;
+  title: string;
+  artist?: string;
+  source: MusicTrackSource;
+  url?: string;
+  coverUrl?: string;
+  fileName?: string;
+  mimeType?: string;
+  sizeBytes?: number;
+  createdAt: string;
+}
+
+export type MusicFloatPreset = 'glass' | 'vinyl' | 'pill' | 'parchment' | 'cyber';
+
+export interface MusicFloatTheme {
+  preset: MusicFloatPreset;
+  accentColor: string;
+  opacity: number;
+  blurPx: number;
+  radiusPx: number;
+  scale: number;
+  spinCover: boolean;
+  showProgressBar: boolean;
+  showTitle: boolean;
+  customCss: string;
+}
+
+export interface MusicPlayerState {
+  tracks: MusicTrack[];
+  activeTrackId: string;
+  volume: number;
+  loopMode: 'all' | 'one' | 'off';
+  floatEnabled: boolean;
+  floatMinimized: boolean;
+  floatPos: { x: number; y: number } | null;
+  floatTheme: MusicFloatTheme;
+}
+
 export interface NocturneDatabase {
   version: number;
   profile: UserProfile;
@@ -555,6 +596,7 @@ export interface NocturneDatabase {
   activeVoiceProfileId: string;
   readAloudFullText: boolean;
   quickCommands: QuickCommand[];
+  musicPlayer?: MusicPlayerState;
 }
 
 export type ParsedSegment =

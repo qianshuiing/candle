@@ -1167,6 +1167,54 @@ html.style-chinese #nocturne_chat_root .nocturne-system-note {
   }
 }
 
+@keyframes musicDiscSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-music-spin {
+  animation: musicDiscSpin 9s linear infinite;
+}
+
+.nocturne-music-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 5px;
+  border-radius: 9999px;
+  outline: none;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.nocturne-music-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: var(--music-accent, var(--accent));
+  border: 2px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  transition: transform 0.15s ease;
+}
+
+.nocturne-music-range::-webkit-slider-thumb:active {
+  transform: scale(1.18);
+}
+
+.nocturne-music-range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: var(--music-accent, var(--accent));
+  border: 2px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-candle,
   .animate-candle-tremor,
@@ -1198,7 +1246,8 @@ html.style-chinese #nocturne_chat_root .nocturne-system-note {
   .animate-splash-spin-slow,
   .animate-splash-spin-reverse,
   .animate-splash-aperture,
-  .animate-splash-flourish {
+  .animate-splash-flourish,
+  .animate-music-spin {
     animation: none !important;
   }
   .nocturne-splash-exit {
