@@ -27,7 +27,8 @@ const audioAi = new GoogleGenAI({
 
 const app = express();
 app.disable('x-powered-by');
-const defaultJsonParser = express.json({ limit: '3mb' });
+app.set('trust proxy', 1);
+const defaultJsonParser = express.json({ limit: '5mb' });
 const imageBedUploadJsonParser = express.json({ limit: '8mb' });
 app.use((req, res, next) => {
   if (req.path === '/api/image-bed/upload') return next();
@@ -595,13 +596,16 @@ function buildCandidateBaseUrls(baseUrl: string, hasExplicitPath: boolean): stri
     add(`${clean}/openai/v1`);
     add(`${clean}/v1beta/openai`);
     add(`${clean}/compatible-mode/v1`);
+  } else if (/\/v\d+(?:beta)?\/openai$/i.test(clean)) {
+    // 兼容 Google Gemini OpenAI 兼容端点 (/v1beta/openai)，严禁错误追加 /v1
+    add(clean);
   } else if (/\/v1beta$/i.test(clean)) {
     add(`${clean}/openai`);
     add(clean);
   } else if (/\/openai$/i.test(clean)) {
-    add(`${clean}/v1`);
     add(clean);
-  } else if (/\/v\d+(?:beta)?(?:\/openai)?$/i.test(clean)) {
+    add(`${clean}/v1`);
+  } else if (/\/v\d+(?:beta)?$/i.test(clean)) {
     add(clean);
     // 如果用户多写了 /v1，也兜底尝试去掉 /v1 或切换 /api/v1、/openai/v1
     if (/\/v1$/i.test(clean)) {
@@ -638,7 +642,7 @@ function buildAnthropicMessagesUrl(baseUrl: string): string {
 }
 
 function buildGeminiModelsBase(baseUrl: string): string {
-  const clean = baseUrl.replace(/\/+$/, '');
+  const clean = baseUrl.replace(/\/+$/, '').replace(/\/openai(?:\/v\d+)?$/i, '').replace(/\/+$/, '');
   if (/\/v\d+(?:beta)?$/i.test(clean)) return clean;
   return `${clean}/v1beta`;
 }
@@ -801,6 +805,20 @@ function formatUsageBrief(usage?: NormalizedUsage): string {
   }
   if (typeof usage.completionTokens === 'number') parts.push(`输出 ${usage.completionTokens}`);
   return parts.length > 0 ? `（${parts.join(' / ')} tokens）` : '';
+}
+
+function isAuthErrorPayload(bodyText: string): boolean {
+  const lower = bodyText.toLowerCase();
+  return (
+    lower.includes('missing or invalid authorization') ||
+    lower.includes('invalid api key') ||
+    lower.includes('incorrect api key') ||
+    lower.includes('api_key_invalid') ||
+    lower.includes('invalid x-api-key') ||
+    lower.includes('authentication_error') ||
+    lower.includes('unauthenticated') ||
+    lower.includes('unauthorized')
+  );
 }
 
 function isModelNotFoundError(bodyText: string): boolean {
@@ -1037,12 +1055,16 @@ app.post('/api/custom-proxy/test', async (req, res) => {
             });
             const probeType = (probeRes.headers.get('content-type') || '').toLowerCase();
             const probeText = await probeRes.text().catch(() => '');
+            const trimmedProbe = probeText.trim();
             const isJson =
-              probeType.includes('application/json') || probeText.trim().startsWith('{');
-            if (isJson && (probeRes.status === 401 || probeRes.status === 429) && keyIdx < activeTokens.length - 1) {
+              probeType.includes('application/json') ||
+              trimmedProbe.startsWith('{') ||
+              trimmedProbe.startsWith('[');
+            const isAuthErr = isJson && (probeRes.status === 401 || isAuthErrorPayload(trimmedProbe));
+            if (isJson && (isAuthErr || probeRes.status === 429) && keyIdx < activeTokens.length - 1) {
               continue;
             }
-            if (isJson && probeRes.status === 401) {
+            if (isAuthErr) {
               res.status(401).json({
                 ok: false,
                 latencyMs: Date.now() - startedAt,
@@ -2349,8 +2371,22 @@ app.delete('/api/image-bed/:id', (req, res) => {
 app.all('/api/*', (req, res) => {
   res.status(404).json({
     code: 'APP_ROUTE_NOT_FOUND',
-    error: `未找到对应的服务端 API 路由（${req.method} ${req.path}），请检查接口路径或刷新页面。`,
+    error: `未找到对应的服务端 API 路由（${req.method} ${req.path}），请检查接口路径或切换「手机端直连」重试。`,
   });
+});
+
+// 统一将请求体过大/JSON 格式异常等中间件错误转为 JSON，避免手机端收到 HTML 错误页
+app.use((err: { type?: string; status?: number }, req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (!req.path.startsWith('/api/')) return next(err);
+  if (err?.type === 'entity.too.large' || err?.status === 413) {
+    res.status(413).json({ error: '请求内容过大（可能历史对话或世界书过长），请适当调小上下文轮数后重试。' });
+    return;
+  }
+  if (err?.type === 'entity.parse.failed') {
+    res.status(400).json({ error: '请求参数格式异常，请刷新页面后重试。' });
+    return;
+  }
+  return next(err);
 });
 
 async function startServer() {

@@ -40,6 +40,12 @@ export function sanitizeRelayBaseUrl(raw: string): string {
 
   if (!cleaned) return '';
 
+  // 若用户从聊天记录或说明页整段复制（含中文说明），提取其中的首个 http(s) 链接
+  const embeddedUrlMatch = cleaned.match(/https?:\/\/[^\s"'<>，。；、）】]+/i);
+  if (embeddedUrlMatch && !/^https?:\/\//i.test(cleaned)) {
+    cleaned = embeddedUrlMatch[0];
+  }
+
   if (!/^[a-zA-Z][a-zA-Z\d+.-]*:\/\//.test(cleaned)) {
     cleaned = `https://${cleaned}`;
   }
@@ -95,6 +101,24 @@ export function countAuthTokens(raw: string): number {
 }
 
 /**
+ * 格式化浏览器端网络异常（适配 iOS Safari "Load failed" 与 Android Chrome "Failed to fetch"）
+ */
+export function formatClientFetchError(err: unknown, contextLabel = '请求'): string {
+  if (err instanceof DOMException && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+    return `${contextLabel}超时，请检查当前网络或切换「连接通道」后重试。`;
+  }
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  const lower = msg.toLowerCase();
+  if (lower.includes('load failed') || lower.includes('failed to fetch') || lower.includes('networkerror')) {
+    return `${contextLabel}未能建立连接（可能被跨域 CORS、网络代理或手机浏览器限制拦截），请尝试切换「自动切换」或「服务端代理」。`;
+  }
+  if (lower.includes('mixed content') || lower.includes('insecure')) {
+    return `${contextLabel}被浏览器拦截：当前页面为 HTTPS，无法直连 HTTP 接口，请改用 HTTPS 地址或切换「服务端代理」。`;
+  }
+  return msg ? `${contextLabel}失败：${msg.slice(0, 140)}` : `${contextLabel}失败，请检查地址与网络。`;
+}
+
+/**
  * 读取 API 错误响应，明确区分「应用自身路由 404」与「上游中转站 404」，
  * 防止非 JSON 的 HTML 404 被吞成模糊的「请求失败（404）」。
  */
@@ -107,17 +131,27 @@ export async function readApiErrorMessage(
   const rawText = await res.text().catch(() => '');
   const trimmed = rawText.trim();
 
-  if (trimmed.startsWith('{') || contentType.includes('application/json')) {
+  if (trimmed.startsWith('{') || trimmed.startsWith('[') || contentType.includes('application/json')) {
     try {
-      const parsed = JSON.parse(trimmed) as { error?: string; message?: string; code?: string };
-      if (parsed.code === 'APP_ROUTE_NOT_FOUND') {
-        return `当前应用服务端未找到接口 ${requestPath || ''}（404），请刷新页面或重新打开应用后重试。`;
-      }
-      if (parsed.error && typeof parsed.error === 'string') {
-        return parsed.error;
-      }
-      if (parsed.message && typeof parsed.message === 'string') {
-        return parsed.message;
+      const parsed = JSON.parse(trimmed) as
+        | { error?: string | { message?: string }; message?: string; code?: string }
+        | Array<{ error?: { message?: string } }>;
+      if (Array.isArray(parsed)) {
+        const firstMsg = parsed[0]?.error?.message;
+        if (firstMsg) return firstMsg;
+      } else {
+        if (parsed.code === 'APP_ROUTE_NOT_FOUND') {
+          return `当前应用服务端未找到接口 ${requestPath || ''}（404），请刷新页面或切换「手机端直连」重试。`;
+        }
+        if (typeof parsed.error === 'string' && parsed.error) {
+          return parsed.error;
+        }
+        if (parsed.error && typeof parsed.error === 'object' && parsed.error.message) {
+          return parsed.error.message;
+        }
+        if (parsed.message && typeof parsed.message === 'string') {
+          return parsed.message;
+        }
       }
     } catch {
       // fall through

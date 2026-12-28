@@ -64,6 +64,11 @@ import {
   sanitizeAuthToken,
   sanitizeRelayBaseUrl,
 } from '../utils/apiClient';
+import {
+  fetchCustomChatWithFallback,
+  fetchCustomImageWithFallback,
+  fetchCustomTtsWithFallback,
+} from '../utils/directRelay';
 import { assembleContextPreview, splitThinkTags } from '../utils/context';
 import { applyRegexRules, buildCharacterOpeningList, scopeCustomCssToChat } from '../utils/parser';
 import { downloadJsonFile, formatTimeShort, generateId } from '../utils/storage';
@@ -755,34 +760,25 @@ export function ChatView({
     };
 
     try {
-      const response = await fetch(buildApiUrl(endpointPath), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify(
-          isCustomEndpoint
-            ? {
-                baseUrl: sanitizeRelayBaseUrl(activeEndpoint.baseUrl),
-                authToken: sanitizeAuthToken(activeEndpoint.authToken),
-                apiFormat: activeEndpoint.apiFormat || 'auto',
-                antiBlankRetry: activeEndpoint.antiBlankRetry !== false,
-                enablePromptCache: activeEndpoint.enablePromptCache !== false,
-                ...(typeof activeEndpoint.temperature === 'number'
-                  ? { temperature: activeEndpoint.temperature }
-                  : {}),
-                ...(typeof activeEndpoint.maxTokens === 'number'
-                  ? { maxTokens: activeEndpoint.maxTokens }
-                  : {}),
-                modelId:
-                  activeModelLabel.trim() ||
-                  activeEndpoint.favoriteModels[0] ||
-                  activeEndpoint.models[0] ||
-                  '',
-                stream: modelConfig.streamEnabled,
-                systemInstruction: systemInstructionWithChannel,
-                messages: cleanedHistory,
-              }
-            : {
+      const response =
+        isCustomEndpoint && activeEndpoint
+          ? await fetchCustomChatWithFallback({
+              endpoint: activeEndpoint,
+              modelId:
+                activeModelLabel.trim() ||
+                activeEndpoint.favoriteModels[0] ||
+                activeEndpoint.models[0] ||
+                '',
+              systemInstruction: systemInstructionWithChannel,
+              messages: cleanedHistory,
+              stream: modelConfig.streamEnabled,
+              signal: controller.signal,
+            })
+          : await fetch(buildApiUrl(endpointPath), {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              signal: controller.signal,
+              body: JSON.stringify({
                 model:
                   activeModelLabel === 'gemini-3.5-flash-lite'
                     ? 'gemini-3.5-flash-lite'
@@ -791,9 +787,8 @@ export function ChatView({
                 stream: modelConfig.streamEnabled,
                 systemInstruction: systemInstructionWithChannel,
                 messages: cleanedHistory,
-              }
-        ),
-      });
+              }),
+            });
 
       if (!response.ok) {
         const errMsg = await readApiErrorMessage(
@@ -1187,30 +1182,28 @@ export function ChatView({
     showToast('正在为回复绘制配图…');
     try {
       const imgPath = useCustom ? '/api/custom-proxy/image' : '/api/image';
-      const res = await fetch(buildApiUrl(imgPath), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(
-          useCustom && explicitImageEp
-            ? {
-                baseUrl: sanitizeRelayBaseUrl(explicitImageEp.baseUrl),
-                authToken: sanitizeAuthToken(explicitImageEp.authToken),
-                modelId:
-                  binding.modelId.trim() ||
-                  explicitImageEp.favoriteModels[0] ||
-                  explicitImageEp.models[0] ||
-                  'dall-e-3',
+      const res =
+        useCustom && explicitImageEp
+          ? await fetchCustomImageWithFallback({
+              endpoint: explicitImageEp,
+              modelId:
+                binding.modelId.trim() ||
+                explicitImageEp.favoriteModels[0] ||
+                explicitImageEp.models[0] ||
+                'dall-e-3',
+              prompt: scenePrompt,
+              negativePrompt: preset.negative,
+              aspectRatio: preset.aspectRatio,
+            })
+          : await fetch(buildApiUrl(imgPath), {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
                 prompt: scenePrompt,
                 negativePrompt: preset.negative,
                 aspectRatio: preset.aspectRatio,
-              }
-            : {
-                prompt: scenePrompt,
-                negativePrompt: preset.negative,
-                aspectRatio: preset.aspectRatio,
-              }
-        ),
-      });
+              }),
+            });
       if (!res.ok) {
         const errMsg = await readApiErrorMessage(res, `生图失败（${res.status}）`, imgPath);
         throw new Error(errMsg);
@@ -1327,30 +1320,28 @@ export function ChatView({
     const useCustom = Boolean(explicitVoiceEp && explicitVoiceEp.providerType === 'openai-compatible');
 
     const ttsPath = useCustom ? '/api/custom-proxy/tts' : '/api/tts';
-    const res = await fetch(buildApiUrl(ttsPath), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(
-        useCustom && explicitVoiceEp
-          ? {
-              baseUrl: sanitizeRelayBaseUrl(explicitVoiceEp.baseUrl),
-              authToken: sanitizeAuthToken(explicitVoiceEp.authToken),
-              modelId:
-                binding.modelId.trim() ||
-                explicitVoiceEp.favoriteModels[0] ||
-                explicitVoiceEp.models[0] ||
-                'tts-1',
-              text,
-              voiceId: profile.voiceId,
-              speed: profile.speed,
-            }
-          : {
+    const res =
+      useCustom && explicitVoiceEp
+        ? await fetchCustomTtsWithFallback({
+            endpoint: explicitVoiceEp,
+            modelId:
+              binding.modelId.trim() ||
+              explicitVoiceEp.favoriteModels[0] ||
+              explicitVoiceEp.models[0] ||
+              'tts-1',
+            text,
+            voiceId: profile.voiceId,
+            speed: profile.speed,
+          })
+        : await fetch(buildApiUrl(ttsPath), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
               text,
               voiceId: profile.voiceId,
               styleHint: profile.styleHint,
-            }
-      ),
-    });
+            }),
+          });
     if (!res.ok) {
       const errMsg = await readApiErrorMessage(res, `语音合成失败（${res.status}）`, ttsPath);
       throw new Error(errMsg);

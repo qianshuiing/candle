@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type {
+  ApiConnectionMode,
   ApiEndpointFormat,
   ApiEndpointProfile,
   ApiPurpose,
@@ -30,10 +31,12 @@ import type {
 import {
   buildApiUrl,
   countAuthTokens,
+  formatClientFetchError,
   readApiErrorMessage,
   sanitizeAuthToken,
   sanitizeRelayBaseUrl,
 } from '../utils/apiClient';
+import { testCustomEndpoint } from '../utils/directRelay';
 import { generateId } from '../utils/storage';
 
 const FORMAT_LABEL: Record<ApiEndpointFormat, string> = {
@@ -41,6 +44,12 @@ const FORMAT_LABEL: Record<ApiEndpointFormat, string> = {
   openai: 'OpenAI 兼容',
   anthropic: 'Anthropic (Claude)',
   'gemini-native': 'Gemini 原生',
+};
+
+const CONN_MODE_LABEL: Record<ApiConnectionMode, string> = {
+  auto: '自动切换（推荐 · 代理受限改走直连）',
+  proxy: '仅服务端代理',
+  direct: '仅手机端直连',
 };
 
 const PURPOSE_META: Array<{
@@ -87,10 +96,16 @@ export function ApiEndpointsPanel({
   onReplaySplash,
 }: ApiEndpointsPanelProps) {
   const [view, setView] = useState<ApiSubView>({ kind: 'hub' });
-  const [health, setHealth] = useState<{ checking: boolean; ok: boolean; configured: boolean }>({
+  const [health, setHealth] = useState<{
+    checking: boolean;
+    ok: boolean;
+    configured: boolean;
+    isStatic: boolean;
+  }>({
     checking: false,
     ok: false,
     configured: false,
+    isStatic: false,
   });
   const [testingId, setTestingId] = useState<string | null>(null);
   const [newModelInput, setNewModelInput] = useState('');
@@ -100,15 +115,26 @@ export function ApiEndpointsPanel({
   useEffect(() => {
     let alive = true;
     setHealth((h) => ({ ...h, checking: true }));
-    fetch(buildApiUrl('/api/health'))
-      .then((r) => r.json())
-      .then((data: { ok?: boolean; configured?: boolean }) => {
+    fetch(buildApiUrl('/api/health'), { headers: { Accept: 'application/json' } })
+      .then(async (r) => {
+        const ct = (r.headers.get('content-type') || '').toLowerCase();
+        if (!r.ok || !ct.includes('application/json')) {
+          if (!alive) return;
+          setHealth({ checking: false, ok: false, configured: false, isStatic: true });
+          return;
+        }
+        const data = (await r.json().catch(() => ({}))) as { ok?: boolean; configured?: boolean };
         if (!alive) return;
-        setHealth({ checking: false, ok: Boolean(data.ok), configured: Boolean(data.configured) });
+        setHealth({
+          checking: false,
+          ok: Boolean(data.ok),
+          configured: Boolean(data.configured),
+          isStatic: !data.ok,
+        });
       })
       .catch(() => {
         if (!alive) return;
-        setHealth({ checking: false, ok: false, configured: false });
+        setHealth({ checking: false, ok: false, configured: false, isStatic: true });
       });
     return () => {
       alive = false;
@@ -163,6 +189,7 @@ export function ApiEndpointsPanel({
       name: `自定义地址 ${endpoints.length}`,
       providerType: 'openai-compatible',
       apiFormat: 'auto',
+      connectionMode: 'auto',
       baseUrl: 'https://api.openai.com/v1',
       authToken: '',
       models: [],
@@ -199,9 +226,12 @@ export function ApiEndpointsPanel({
     try {
       if (ep.providerType === 'builtin-gemini') {
         const healthUrl = buildApiUrl('/api/health');
-        const res = await fetch(healthUrl);
-        if (!res.ok) {
-          const errMsg = await readApiErrorMessage(res, `检测失败（${res.status}）`, '/api/health');
+        const res = await fetch(healthUrl, { headers: { Accept: 'application/json' } });
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        if (!res.ok || !ct.includes('application/json')) {
+          const errMsg = !ct.includes('application/json')
+            ? '当前为纯静态部署（如 Netlify 静态上传），内置官方通道需服务端支持；请使用下方自定义接口并保持「自动切换 / 手机端直连」。'
+            : await readApiErrorMessage(res, `检测失败（${res.status}）`, '/api/health');
           updateEndpoint(ep.id, {
             lastTestedAt: new Date().toISOString(),
             lastTestOk: false,
@@ -230,36 +260,16 @@ export function ApiEndpointsPanel({
         });
       }
 
-      const testPath = '/api/custom-proxy/test';
-      const res = await fetch(buildApiUrl(testPath), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      const data = await testCustomEndpoint(
+        {
+          ...ep,
           baseUrl: cleanedUrl || ep.baseUrl,
           authToken: cleanedToken,
-          apiFormat: ep.apiFormat || 'auto',
-          ...(probeModelId ? { probeModelId } : {}),
-        }),
-      });
-      if (!res.ok) {
-        const errMsg = await readApiErrorMessage(res, `测试失败（${res.status}）`, testPath);
-        updateEndpoint(ep.id, {
-          lastTestedAt: new Date().toISOString(),
-          lastTestOk: false,
-          lastTestMessage: errMsg,
-        });
-        setSaveNotice(errMsg);
-        return;
-      }
-      const data = (await res.json().catch(() => ({}))) as {
-        ok?: boolean;
-        models?: string[];
-        resolvedBaseUrl?: string;
-        message?: string;
-        error?: string;
-      };
+        },
+        probeModelId
+      );
       if (!data.ok) {
-        const errMsg = data.error || `测试失败（${res.status}）`;
+        const errMsg = data.error || '测试失败，请检查地址与密钥。';
         updateEndpoint(ep.id, {
           lastTestedAt: new Date().toISOString(),
           lastTestOk: false,
@@ -281,13 +291,14 @@ export function ApiEndpointsPanel({
         lastTestMessage: data.message || '连接成功。',
       });
       setSaveNotice(data.message || '地址已保存并测试成功。');
-    } catch {
+    } catch (err) {
+      const errMsg = formatClientFetchError(err, '连接测试');
       updateEndpoint(ep.id, {
         lastTestedAt: new Date().toISOString(),
         lastTestOk: false,
-        lastTestMessage: '网络请求失败，请检查地址是否可访问。',
+        lastTestMessage: errMsg,
       });
-      setSaveNotice('网络请求失败，请检查地址是否可访问。');
+      setSaveNotice(errMsg);
     } finally {
       setTestingId(null);
     }
@@ -875,6 +886,36 @@ export function ApiEndpointsPanel({
                     ))}
                   </select>
                 </div>
+              </div>
+              <div>
+                <label className="block text-xs mb-1" style={{ color: 'var(--fg-secondary)' }}>
+                  连接通道（手机端如遇代理拦截或无法连接，可保持「自动切换」或切换「仅手机端直连」）
+                </label>
+                <select
+                  value={activeEndpoint.connectionMode || 'auto'}
+                  onChange={(e) =>
+                    updateEndpoint(activeEndpoint.id, {
+                      connectionMode: e.target.value as ApiConnectionMode,
+                    })
+                  }
+                  className="w-full px-3 py-2 text-sm rounded-lg border outline-none"
+                  style={{
+                    backgroundColor: 'var(--bg-input)',
+                    borderColor: 'var(--border-brass)',
+                    color: 'var(--fg-primary)',
+                  }}
+                >
+                  {(Object.keys(CONN_MODE_LABEL) as ApiConnectionMode[]).map((cm) => (
+                    <option key={cm} value={cm}>
+                      {CONN_MODE_LABEL[cm]}
+                    </option>
+                  ))}
+                </select>
+                {health.isStatic && (
+                  <p className="text-[11px] mt-1 leading-relaxed" style={{ color: 'var(--brass)' }}>
+                    检测到当前为纯静态托管环境（如 Netlify 静态上传），自动模式会直接从手机/浏览器直连你的接口；若中转站无跨域允许，可用 Git 方式重新部署以启用内置 Netlify Functions 代理。
+                  </p>
+                )}
               </div>
               <div>
                 <label className="block text-xs mb-1" style={{ color: 'var(--fg-secondary)' }}>

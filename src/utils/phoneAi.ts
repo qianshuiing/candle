@@ -12,9 +12,8 @@ import type {
 import {
   buildApiUrl,
   readApiErrorMessage,
-  sanitizeAuthToken,
-  sanitizeRelayBaseUrl,
 } from './apiClient';
+import { fetchCustomChatWithFallback } from './directRelay';
 import { resolvePurposeBinding } from './memorySummary';
 import { formatPhoneActionSummary } from './phoneSync';
 import { generateId } from './storage';
@@ -33,38 +32,32 @@ async function callAiNonStream(params: {
   const isCustom = activeEp?.providerType === 'openai-compatible';
   const endpointPath = isCustom ? '/api/custom-proxy/chat' : '/api/chat';
 
-  const res = await fetch(buildApiUrl(endpointPath), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(
-      isCustom
-        ? {
-            baseUrl: sanitizeRelayBaseUrl(activeEp.baseUrl),
-            authToken: sanitizeAuthToken(activeEp.authToken),
-            apiFormat: activeEp.apiFormat || 'auto',
-            antiBlankRetry: activeEp.antiBlankRetry !== false,
-            enablePromptCache: activeEp.enablePromptCache !== false,
-            modelId:
-              activeModel.trim() ||
-              activeEp.favoriteModels[0] ||
-              activeEp.models[0] ||
-              '',
-            stream: false,
-            systemInstruction,
-            messages: [{ role: 'user', content: userPrompt }],
-          }
-        : {
-            model:
-              activeModel === 'gemini-3.5-flash-lite'
-                ? 'gemini-3.5-flash-lite'
-                : 'gemini-helium',
-            thinkingLevel: 'low',
-            stream: false,
-            systemInstruction,
-            messages: [{ role: 'user', content: userPrompt }],
-          }
-    ),
-  });
+  const res = isCustom
+    ? await fetchCustomChatWithFallback({
+        endpoint: activeEp,
+        modelId:
+          activeModel.trim() ||
+          activeEp.favoriteModels[0] ||
+          activeEp.models[0] ||
+          '',
+        systemInstruction,
+        messages: [{ role: 'user', content: userPrompt }],
+        stream: false,
+      })
+    : await fetch(buildApiUrl(endpointPath), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model:
+            activeModel === 'gemini-3.5-flash-lite'
+              ? 'gemini-3.5-flash-lite'
+              : 'gemini-helium',
+          thinkingLevel: 'low',
+          stream: false,
+          systemInstruction,
+          messages: [{ role: 'user', content: userPrompt }],
+        }),
+      });
 
   if (!res.ok) {
     const errMsg = await readApiErrorMessage(res, `AI 请求失败（${res.status}）`, endpointPath);

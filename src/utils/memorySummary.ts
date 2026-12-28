@@ -2,10 +2,9 @@ import type { ApiEndpointProfile, ChatMessage, ModelConfig } from '../types/noct
 import {
   buildApiUrl,
   readApiErrorMessage,
-  sanitizeAuthToken,
-  sanitizeRelayBaseUrl,
 } from './apiClient';
 import { splitThinkTags } from './context';
+import { fetchCustomChatWithFallback } from './directRelay';
 
 export interface ResolvedApiBinding {
   endpoint: ApiEndpointProfile | undefined;
@@ -46,34 +45,28 @@ async function callSummaryApi(params: {
   const isCustom = endpoint?.providerType === 'openai-compatible';
   const url = isCustom ? '/api/custom-proxy/chat' : '/api/chat';
 
-  const body = isCustom
-    ? {
-        baseUrl: sanitizeRelayBaseUrl(endpoint.baseUrl),
-        authToken: sanitizeAuthToken(endpoint.authToken),
-        apiFormat: endpoint.apiFormat || 'auto',
-        antiBlankRetry: endpoint.antiBlankRetry !== false,
-        enablePromptCache: endpoint.enablePromptCache !== false,
+  const res = isCustom
+    ? await fetchCustomChatWithFallback({
+        endpoint,
         modelId: modelId.trim() || endpoint.favoriteModels[0] || endpoint.models[0] || '',
-        stream: false,
         systemInstruction,
-        messages: [{ role: 'user' as const, content: userContent }],
-      }
-    : {
-        model:
-          modelId === 'gemini-3.5-flash-lite' || modelId === 'gemini-helium'
-            ? modelId
-            : 'gemini-3.5-flash-lite',
-        thinkingLevel: 'minimal',
+        messages: [{ role: 'user', content: userContent }],
         stream: false,
-        systemInstruction,
-        messages: [{ role: 'user' as const, content: userContent }],
-      };
-
-  const res = await fetch(buildApiUrl(url), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
+      })
+    : await fetch(buildApiUrl(url), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model:
+            modelId === 'gemini-3.5-flash-lite' || modelId === 'gemini-helium'
+              ? modelId
+              : 'gemini-3.5-flash-lite',
+          thinkingLevel: 'minimal',
+          stream: false,
+          systemInstruction,
+          messages: [{ role: 'user', content: userContent }],
+        }),
+      });
 
   if (!res.ok) {
     const errMsg = await readApiErrorMessage(res, `记忆总结接口返回错误（${res.status}）`, url);

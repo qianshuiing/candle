@@ -217,10 +217,15 @@ function mergeWithDefaults(
     ? apiEndpoints
     : [...fallback.apiEndpoints, ...apiEndpoints];
   const validFormats = new Set(['auto', 'openai', 'anthropic', 'gemini-native']);
+  const validConnModes = new Set(['auto', 'proxy', 'direct']);
   const normalizedEndpoints = rawEndpoints.map((ep) => ({
     ...ep,
     apiFormat:
       ep.apiFormat && validFormats.has(ep.apiFormat) ? ep.apiFormat : ('auto' as const),
+    connectionMode:
+      ep.connectionMode && validConnModes.has(ep.connectionMode)
+        ? ep.connectionMode
+        : ('auto' as const),
     antiBlankRetry: ep.antiBlankRetry !== false,
     enablePromptCache: ep.enablePromptCache !== false,
     temperature:

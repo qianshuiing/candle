@@ -486,12 +486,14 @@ export interface ApiPurposeBinding {
 }
 
 export type ApiEndpointFormat = 'auto' | 'openai' | 'anthropic' | 'gemini-native';
+export type ApiConnectionMode = 'auto' | 'proxy' | 'direct';
 
 export interface ApiEndpointProfile {
   id: string;
   name: string;
   providerType: 'builtin-gemini' | 'openai-compatible';
   apiFormat?: ApiEndpointFormat;
+  connectionMode?: ApiConnectionMode;
   baseUrl: string;
   authToken: string;
   models: string[];
