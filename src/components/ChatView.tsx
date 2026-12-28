@@ -1415,7 +1415,7 @@ export function ChatView({
     <div
       id="nocturne_chat_root"
       style={chatStyleVars}
-      className="relative flex flex-col h-[100dvh] w-full overflow-hidden"
+      className="relative flex flex-col h-full min-h-0 flex-1 w-full overflow-hidden"
     >
       {scopedCss && <style data-nocturne-custom-css="true">{scopedCss}</style>}
 
@@ -1459,7 +1459,7 @@ export function ChatView({
       {/* 极简顶部栏（右上角仅保留 1 个简约按钮） */}
       <header
         id="nocturne_chat_header"
-        className="relative z-20 safe-top flex items-center justify-between gap-2 px-3 sm:px-4 py-2.5 border-b backdrop-blur-md shrink-0"
+        className="relative z-20 safe-top flex items-center justify-between gap-2 px-3 sm:px-4 py-2 sm:py-2.5 min-h-[52px] border-b backdrop-blur-md shrink-0"
         style={{
           borderColor: 'var(--border-brass)',
           backgroundColor:
@@ -1571,7 +1571,7 @@ export function ChatView({
       {/* 轻提示 Toast */}
       {toast && (
         <div
-          className="fixed top-16 left-1/2 -translate-x-1/2 z-50 px-3.5 py-1.5 rounded-lg text-xs border shadow-lg animate-fade-rise pointer-events-none"
+          className="absolute top-[calc(3.6rem+env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-50 max-w-[calc(100%-24px)] px-3.5 py-1.5 rounded-lg text-xs border shadow-lg animate-fade-rise pointer-events-none"
           style={{
             backgroundColor: 'var(--bg-elevated)',
             borderColor: 'var(--border-strong)',
@@ -1586,7 +1586,7 @@ export function ChatView({
       <main
         ref={scrollContainerRef}
         onScroll={handleChatScroll}
-        className="relative z-10 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-3 sm:px-6 py-4 sm:py-7"
+        className="relative z-10 flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain px-3 sm:px-6 py-4 sm:py-7"
       >
         <div
           id="nocturne_message_list"
@@ -2217,7 +2217,7 @@ export function ChatView({
           type="button"
           onClick={scrollToLatest}
           aria-label="回到最新消息"
-          className="fixed right-3 sm:right-8 bottom-[calc(7.5rem+env(safe-area-inset-bottom))] sm:bottom-32 z-30 inline-flex items-center gap-1 px-3.5 py-2 sm:px-3 sm:py-1.5 rounded-full border text-xs sm:text-[11px] shadow-lg backdrop-blur-md cursor-pointer active:scale-95 transition-transform animate-fade-rise touch-manipulation"
+          className="absolute right-3 sm:right-8 bottom-[calc(7.5rem+env(safe-area-inset-bottom))] sm:bottom-32 z-30 inline-flex items-center gap-1 px-3.5 py-2 sm:px-3 sm:py-1.5 rounded-full border text-xs sm:text-[11px] shadow-lg backdrop-blur-md cursor-pointer active:scale-95 transition-transform animate-fade-rise touch-manipulation"
           style={{
             borderColor: 'var(--border-strong)',
             backgroundColor:

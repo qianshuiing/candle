@@ -361,7 +361,7 @@ export function RegexGroupsPanel({
                         type="text"
                         value={rule.name}
                         onChange={(e) => patchRule({ name: e.target.value })}
-                        className="font-display text-sm font-semibold bg-transparent outline-none flex-1"
+                        className="font-display text-sm font-semibold bg-transparent outline-none flex-1 min-w-0"
                         style={{ color: 'var(--fg-primary)' }}
                       />
                     </div>

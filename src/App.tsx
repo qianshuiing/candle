@@ -164,6 +164,39 @@ export default function App() {
     }
   }, [db.styleConfig.theme, db.styleConfig.themeStyle]);
 
+  // 同步手机端可视视口（避免 iOS 软键盘弹出或地址栏伸缩时页面与顶部栏乱跑）
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const root = document.documentElement;
+    let rafId = 0;
+    const applyViewport = () => {
+      rafId = 0;
+      const height = Math.round(vv.height);
+      const offsetTop = Math.max(0, Math.round(vv.offsetTop));
+      root.style.setProperty('--app-height', `${height}px`);
+      root.style.setProperty('--app-offset-top', `${offsetTop}px`);
+      if (offsetTop > 0) {
+        window.scrollTo(0, 0);
+      }
+    };
+    const schedule = () => {
+      if (!rafId) rafId = window.requestAnimationFrame(applyViewport);
+    };
+    applyViewport();
+    vv.addEventListener('resize', schedule);
+    vv.addEventListener('scroll', schedule);
+    window.addEventListener('orientationchange', schedule);
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      vv.removeEventListener('resize', schedule);
+      vv.removeEventListener('scroll', schedule);
+      window.removeEventListener('orientationchange', schedule);
+      root.style.removeProperty('--app-height');
+      root.style.removeProperty('--app-offset-top');
+    };
+  }, []);
+
   useEffect(() => {
     if (!idbReady) return;
     void saveDatabaseToIndexedDB(db);
@@ -556,7 +589,7 @@ export default function App() {
     );
     return (
       <AvatarFrameProvider value={db.styleConfig.avatarFrameBinding}>
-      <div id="nocturne_app_shell" className="min-h-screen">
+      <div id="nocturne_app_shell" className="fixed inset-0 flex flex-col w-full overflow-hidden">
         {scopedGlobalCss && <style id="nocturne-global-custom-css">{scopedGlobalCss}</style>}
         {scopedLivePreviewCss && (
           <style id="nocturne-lei-live-preview">{scopedLivePreviewCss}</style>
@@ -696,7 +729,7 @@ export default function App() {
     <AvatarFrameProvider value={db.styleConfig.avatarFrameBinding}>
     <div
       id="nocturne_app_shell"
-      className="min-h-screen flex flex-col overflow-x-clip"
+      className="fixed inset-0 flex flex-col w-full overflow-hidden"
       style={{ backgroundColor: 'var(--bg-canvas)', color: 'var(--fg-primary)' }}
     >
       {scopedGlobalCss && <style id="nocturne-global-custom-css">{scopedGlobalCss}</style>}
@@ -705,7 +738,7 @@ export default function App() {
       )}
       <header
         id="nocturne_app_header"
-        className="sticky top-0 z-30 safe-top border-b backdrop-blur-md"
+        className="relative z-30 shrink-0 safe-top border-b backdrop-blur-md"
         style={{
           borderColor: 'var(--border-brass)',
           backgroundColor:
@@ -722,7 +755,7 @@ export default function App() {
               : 'rgba(242, 230, 211, 0.88)',
         }}
       >
-        <div className="max-w-[1120px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
+        <div className="max-w-[1120px] mx-auto px-3.5 sm:px-6 h-[52px] sm:h-14 flex items-center justify-between gap-3 sm:gap-4">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               id="nocturne_sidebar_trigger"
@@ -1185,7 +1218,10 @@ export default function App() {
         </aside>
       </div>
 
-      <main className="flex-1">
+      <main
+        id="nocturne_main_scroll"
+        className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden overscroll-contain safe-bottom"
+      >
         {route === 'library' && (
           <LibraryView
             characters={db.characters}

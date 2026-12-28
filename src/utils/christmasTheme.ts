@@ -57,7 +57,7 @@ export function buildChristmasGlobalCss(): string {
 
 /* 顶部固定导航栏：原色红粉拐杖糖水彩长卷 + 糖果红白条纹底边 */
 #nocturne_app_header {
-  position: sticky;
+  position: relative;
   background-color: #f8dfe6 !important;
   background-image:
     linear-gradient(90deg, rgba(255, 243, 246, 0.78) 0%, rgba(255, 238, 243, 0.62) 48%, rgba(255, 242, 245, 0.74) 100%),

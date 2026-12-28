@@ -48,7 +48,7 @@ export function buildOceanGlobalCss(): string {
 
 /* 顶部固定导航栏：翻涌的清透碧蓝海浪水彩长卷 + 珍珠浪花底边 */
 #nocturne_app_header {
-  position: sticky;
+  position: relative;
   background-color: #d6f1f8 !important;
   background-image:
     linear-gradient(90deg, rgba(238, 251, 255, 0.62) 0%, rgba(226, 248, 255, 0.38) 50%, rgba(232, 249, 255, 0.52) 100%),

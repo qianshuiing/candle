@@ -106,12 +106,15 @@ export function useLongPressReorder({
         setDropPosition(matchedPos);
       }
 
-      // 靠近视口上下边缘时自动平滑滚动
+      // 靠近视口上下边缘时自动平滑滚动（优先滚动固定壳内的主滚动容器）
       const edge = 72;
+      const scrollHost = document.getElementById('nocturne_main_scroll');
       if (e.clientY < edge) {
-        window.scrollBy(0, -10);
+        if (scrollHost) scrollHost.scrollBy(0, -10);
+        else window.scrollBy(0, -10);
       } else if (e.clientY > window.innerHeight - edge) {
-        window.scrollBy(0, 10);
+        if (scrollHost) scrollHost.scrollBy(0, 10);
+        else window.scrollBy(0, 10);
       }
     };
 

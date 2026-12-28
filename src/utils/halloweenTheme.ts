@@ -50,7 +50,7 @@ export function buildHalloweenGlobalCss(): string {
 
 /* 顶部固定导航栏：手机端呈现清透星空底幕，桌面端叠加完整骑扫帚女巫剪影与流光星尾 */
 #nocturne_app_header {
-  position: sticky;
+  position: relative;
   background-color: #251946 !important;
   background-image:
     linear-gradient(90deg, rgba(28, 18, 56, 0.56) 0%, rgba(36, 24, 70, 0.24) 44%, rgba(28, 18, 56, 0.08) 100%),

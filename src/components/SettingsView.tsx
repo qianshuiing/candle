@@ -208,7 +208,7 @@ export function SettingsView({
   };
 
   return (
-    <div className="w-full max-w-[1120px] mx-auto px-4 sm:px-6 py-7 sm:py-10 animate-fade-rise">
+    <div className="w-full max-w-[1120px] mx-auto px-3.5 sm:px-6 py-5 sm:py-10 animate-fade-rise">
       {/* 页头 */}
       <div className="mb-6 sm:mb-8">
         {tab !== 'hub' && (

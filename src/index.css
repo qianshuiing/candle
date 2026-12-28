@@ -175,13 +175,25 @@ html.style-cyber:not(.dark) {
 
 @layer base {
   html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  html,
   body {
     background-color: var(--bg-canvas);
     color: var(--fg-primary);
     font-family: var(--font-body);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    overflow-x: hidden;
   }
 
   .dark body {
@@ -1072,7 +1084,71 @@ html.style-chinese #nocturne_chat_root .nocturne-system-note {
   overflow-x: auto;
 }
 
+/* 固定视口外壳与不动顶部导航栏（防止手机端整页乱滑、橡皮筋回弹与地址栏抖动） */
+#nocturne_app_shell {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: var(--app-offset-top, 0px);
+  width: 100%;
+  max-width: 100%;
+  height: var(--app-height, 100dvh);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+#nocturne_app_shell > #nocturne_app_header,
+#nocturne_chat_root > #nocturne_chat_header {
+  position: relative !important;
+  top: 0;
+  left: 0;
+  right: 0;
+  flex-shrink: 0;
+  width: 100%;
+  max-width: 100%;
+  z-index: 30;
+  transform: translateZ(0);
+}
+
+#nocturne_main_scroll {
+  flex: 1 1 0%;
+  min-height: 0;
+  width: 100%;
+  max-width: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior-y: contain;
+  overscroll-behavior-x: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+#nocturne_chat_root .nocturne-bubble-ai img,
+#nocturne_chat_root .nocturne-bubble-user img {
+  max-width: 100%;
+  height: auto;
+}
+
 @media (max-width: 639px) {
+  button,
+  a,
+  [role="button"] {
+    touch-action: manipulation;
+  }
+
+  /* 防止 iOS Safari 聚焦小于 16px 的输入框时自动放大页面并导致左右乱滑 */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),
+  textarea,
+  select {
+    font-size: 16px;
+  }
+
+  #nocturne_app_shell > #nocturne_app_header > div {
+    padding-left: 0.875rem;
+    padding-right: 0.875rem;
+  }
+
   #nocturne_chat_root .nocturne-intro-card {
     border-radius: 18px;
     box-shadow: 0 10px 24px -16px rgba(0, 0, 0, 0.42);
