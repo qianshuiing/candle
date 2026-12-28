@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type {
+  ApiEndpointFormat,
   ApiEndpointProfile,
   ApiPurpose,
   ApiPurposeBinding,
@@ -28,11 +29,19 @@ import type {
 } from '../types/nocturne';
 import {
   buildApiUrl,
+  countAuthTokens,
   readApiErrorMessage,
   sanitizeAuthToken,
   sanitizeRelayBaseUrl,
 } from '../utils/apiClient';
 import { generateId } from '../utils/storage';
+
+const FORMAT_LABEL: Record<ApiEndpointFormat, string> = {
+  auto: '自动识别',
+  openai: 'OpenAI 兼容',
+  anthropic: 'Anthropic (Claude)',
+  'gemini-native': 'Gemini 原生',
+};
 
 const PURPOSE_META: Array<{
   id: ApiPurpose;
@@ -153,10 +162,13 @@ export function ApiEndpointsPanel({
       id: generateId('ep'),
       name: `自定义地址 ${endpoints.length}`,
       providerType: 'openai-compatible',
+      apiFormat: 'auto',
       baseUrl: 'https://api.openai.com/v1',
       authToken: '',
       models: [],
       favoriteModels: [],
+      antiBlankRetry: true,
+      enablePromptCache: true,
     };
     onChangeEndpoints([...endpoints, newProfile]);
     setSaveNotice('已新建地址草稿，填写地址与模型后点击「保存并测试」。');
@@ -181,7 +193,7 @@ export function ApiEndpointsPanel({
     setView({ kind: 'hub' });
   };
 
-  const handleTestEndpoint = async (ep: ApiEndpointProfile) => {
+  const handleTestEndpoint = async (ep: ApiEndpointProfile, probeModelId?: string) => {
     setTestingId(ep.id);
     setSaveNotice('');
     try {
@@ -225,6 +237,8 @@ export function ApiEndpointsPanel({
         body: JSON.stringify({
           baseUrl: cleanedUrl || ep.baseUrl,
           authToken: cleanedToken,
+          apiFormat: ep.apiFormat || 'auto',
+          ...(probeModelId ? { probeModelId } : {}),
         }),
       });
       if (!res.ok) {
@@ -737,7 +751,33 @@ export function ApiEndpointsPanel({
                 连接配置与状态
               </span>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {activeEndpoint.providerType !== 'builtin-gemini' &&
+                (activeEndpoint.favoriteModels[0] || activeEndpoint.models[0]) && (
+                  <button
+                    type="button"
+                    disabled={testingId === activeEndpoint.id}
+                    onClick={() =>
+                      void handleTestEndpoint(
+                        activeEndpoint,
+                        (modelConfig.activeEndpointId === activeEndpoint.id
+                          ? modelConfig.activeModelId
+                          : '') ||
+                          activeEndpoint.favoriteModels[0] ||
+                          activeEndpoint.models[0]
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border cursor-pointer disabled:opacity-60"
+                    style={{
+                      borderColor: 'var(--border-brass)',
+                      color: 'var(--brass)',
+                      backgroundColor: 'var(--bg-elevated)',
+                    }}
+                    title="额外发送一条极短消息验证实际对话通道与缓存命中"
+                  >
+                    <span>对话探针</span>
+                  </button>
+                )}
               <button
                 type="button"
                 disabled={testingId === activeEndpoint.id}
@@ -793,25 +833,52 @@ export function ApiEndpointsPanel({
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-3.5 max-w-2xl">
-              <div>
-                <label className="block text-xs mb-1" style={{ color: 'var(--fg-secondary)' }}>
-                  分组名称
-                </label>
-                <input
-                  type="text"
-                  value={activeEndpoint.name}
-                  onChange={(e) => updateEndpoint(activeEndpoint.id, { name: e.target.value })}
-                  className="w-full px-3 py-2 text-sm rounded-lg border outline-none"
-                  style={{
-                    backgroundColor: 'var(--bg-input)',
-                    borderColor: 'var(--border-brass)',
-                    color: 'var(--fg-primary)',
-                  }}
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="block text-xs mb-1" style={{ color: 'var(--fg-secondary)' }}>
+                    分组名称
+                  </label>
+                  <input
+                    type="text"
+                    value={activeEndpoint.name}
+                    onChange={(e) => updateEndpoint(activeEndpoint.id, { name: e.target.value })}
+                    className="w-full px-3 py-2 text-sm rounded-lg border outline-none"
+                    style={{
+                      backgroundColor: 'var(--bg-input)',
+                      borderColor: 'var(--border-brass)',
+                      color: 'var(--fg-primary)',
+                    }}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs mb-1" style={{ color: 'var(--fg-secondary)' }}>
+                    接口协议类型
+                  </label>
+                  <select
+                    value={activeEndpoint.apiFormat || 'auto'}
+                    onChange={(e) =>
+                      updateEndpoint(activeEndpoint.id, {
+                        apiFormat: e.target.value as ApiEndpointFormat,
+                      })
+                    }
+                    className="w-full px-3 py-2 text-sm rounded-lg border outline-none"
+                    style={{
+                      backgroundColor: 'var(--bg-input)',
+                      borderColor: 'var(--border-brass)',
+                      color: 'var(--fg-primary)',
+                    }}
+                  >
+                    {(Object.keys(FORMAT_LABEL) as ApiEndpointFormat[]).map((fmt) => (
+                      <option key={fmt} value={fmt}>
+                        {FORMAT_LABEL[fmt]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
               <div>
                 <label className="block text-xs mb-1" style={{ color: 'var(--fg-secondary)' }}>
-                  OpenAI 兼容接口地址（中转站可粘贴根域名或带 /v1 的地址，测试时自动适配）
+                  接口地址（支持 OpenAI 兼容 / Anthropic / Gemini 原生，自动适配路径）
                 </label>
                 <input
                   type="text"
@@ -836,40 +903,163 @@ export function ApiEndpointsPanel({
                   }}
                 />
                 <p className="text-[11px] mt-1 leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
-                  支持直接粘贴 OneAPI / NewAPI 等中转站地址（自动去除多余斜杠、/chat/completions 后缀或重复的 Bearer 前缀）。
+                  支持直接粘贴 OneAPI / NewAPI、Claude 或 Gemini 中转地址（自动去除多余斜杠、接口后缀与重复的 Bearer 前缀）。
                 </p>
               </div>
               <div>
-                <label className="block text-xs mb-1" style={{ color: 'var(--fg-secondary)' }}>
-                  访问令牌（API Key，无需手动加 Bearer，仅本地保存并经服务端代理转发）
-                </label>
-                <div className="relative flex items-center">
-                  <input
-                    type={showToken ? 'text' : 'password'}
-                    value={activeEndpoint.authToken}
-                    onChange={(e) => updateEndpoint(activeEndpoint.id, { authToken: e.target.value })}
-                    placeholder="sk-...（若目标地址无需认证可留空）"
-                    autoComplete="off"
-                    autoCapitalize="none"
-                    autoCorrect="off"
-                    spellCheck={false}
-                    className="w-full pl-3 pr-10 py-2 text-sm font-mono-code rounded-lg border outline-none"
-                    style={{
-                      backgroundColor: 'var(--bg-input)',
-                      borderColor: 'var(--border-brass)',
-                      color: 'var(--fg-primary)',
-                    }}
-                  />
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="block text-xs" style={{ color: 'var(--fg-secondary)' }}>
+                    访问令牌（API Key，支持换行或逗号分隔多个备用 Key 自动轮询）
+                  </label>
+                  {countAuthTokens(activeEndpoint.authToken) > 1 && (
+                    <span className="text-[11px] font-mono-code shrink-0" style={{ color: 'var(--brass)' }}>
+                      已载入 {countAuthTokens(activeEndpoint.authToken)} 个 Key
+                    </span>
+                  )}
+                </div>
+                <div className="relative flex items-start">
+                  {showToken ? (
+                    <textarea
+                      rows={Math.min(4, Math.max(2, countAuthTokens(activeEndpoint.authToken)))}
+                      value={activeEndpoint.authToken}
+                      onChange={(e) => updateEndpoint(activeEndpoint.id, { authToken: e.target.value })}
+                      placeholder="sk-...（每行一个 Key 可在 401/429 时自动轮询切换）"
+                      autoComplete="off"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      className="w-full pl-3 pr-10 py-2 text-sm font-mono-code rounded-lg border outline-none resize-y"
+                      style={{
+                        backgroundColor: 'var(--bg-input)',
+                        borderColor: 'var(--border-brass)',
+                        color: 'var(--fg-primary)',
+                      }}
+                    />
+                  ) : (
+                    <input
+                      type="password"
+                      value={activeEndpoint.authToken}
+                      onChange={(e) => updateEndpoint(activeEndpoint.id, { authToken: e.target.value })}
+                      placeholder="sk-...（若需多 Key 轮询，可点右侧眼睛展开多行粘贴）"
+                      autoComplete="off"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      className="w-full pl-3 pr-10 py-2 text-sm font-mono-code rounded-lg border outline-none"
+                      style={{
+                        backgroundColor: 'var(--bg-input)',
+                        borderColor: 'var(--border-brass)',
+                        color: 'var(--fg-primary)',
+                      }}
+                    />
+                  )}
                   <button
                     type="button"
                     onClick={() => setShowToken((v) => !v)}
                     aria-label={showToken ? '隐藏密钥' : '显示密钥'}
-                    title={showToken ? '隐藏密钥' : '显示密钥'}
-                    className="absolute right-2.5 p-1 cursor-pointer hover:opacity-80"
+                    title={showToken ? '隐藏密钥' : '显示密钥并支持多行 Key 池'}
+                    className="absolute right-2.5 top-2 p-1 cursor-pointer hover:opacity-80"
                     style={{ color: 'var(--fg-muted)' }}
                   >
                     {showToken ? <EyeOff size={15} /> : <Eye size={15} />}
                   </button>
+                </div>
+              </div>
+
+              <div
+                className="rounded-lg border p-3.5 flex flex-col gap-3"
+                style={{ borderColor: 'var(--border-brass)', backgroundColor: 'var(--bg-elevated)' }}
+              >
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5">
+                  <label
+                    className="inline-flex items-center gap-2 text-xs cursor-pointer"
+                    style={{ color: 'var(--fg-primary)' }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={activeEndpoint.antiBlankRetry !== false}
+                      onChange={(e) =>
+                        updateEndpoint(activeEndpoint.id, { antiBlankRetry: e.target.checked })
+                      }
+                      className="accent-[#c9a26b] w-3.5 h-3.5"
+                    />
+                    <span>防空回自动重试（流式空回时回退非流式补全）</span>
+                  </label>
+                  <label
+                    className="inline-flex items-center gap-2 text-xs cursor-pointer"
+                    style={{ color: 'var(--fg-primary)' }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={activeEndpoint.enablePromptCache !== false}
+                      onChange={(e) =>
+                        updateEndpoint(activeEndpoint.id, { enablePromptCache: e.target.checked })
+                      }
+                      className="accent-[#c9a26b] w-3.5 h-3.5"
+                    />
+                    <span>前缀缓存省用量（Anthropic 自动标记缓存）</span>
+                  </label>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  <div>
+                    <label className="block text-[11px] mb-1" style={{ color: 'var(--fg-muted)' }}>
+                      温度 Temperature（留空则跟随中转默认，兼容推理模型）
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={2}
+                      step={0.05}
+                      value={
+                        typeof activeEndpoint.temperature === 'number'
+                          ? activeEndpoint.temperature
+                          : ''
+                      }
+                      onChange={(e) => {
+                        const raw = e.target.value.trim();
+                        updateEndpoint(activeEndpoint.id, {
+                          temperature: raw === '' ? undefined : Math.min(2, Math.max(0, Number(raw))),
+                        });
+                      }}
+                      placeholder="默认不强制传参"
+                      className="w-full px-2.5 py-1.5 text-xs font-mono-code rounded border outline-none"
+                      style={{
+                        backgroundColor: 'var(--bg-input)',
+                        borderColor: 'var(--border-brass)',
+                        color: 'var(--fg-primary)',
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] mb-1" style={{ color: 'var(--fg-muted)' }}>
+                      最大输出 Max Tokens（留空则使用服务端默认）
+                    </label>
+                    <input
+                      type="number"
+                      min={64}
+                      max={32768}
+                      step={64}
+                      value={
+                        typeof activeEndpoint.maxTokens === 'number'
+                          ? activeEndpoint.maxTokens
+                          : ''
+                      }
+                      onChange={(e) => {
+                        const raw = e.target.value.trim();
+                        updateEndpoint(activeEndpoint.id, {
+                          maxTokens:
+                            raw === '' ? undefined : Math.min(32768, Math.max(64, Math.round(Number(raw)))),
+                        });
+                      }}
+                      placeholder="例如 4096"
+                      className="w-full px-2.5 py-1.5 text-xs font-mono-code rounded border outline-none"
+                      style={{
+                        backgroundColor: 'var(--bg-input)',
+                        borderColor: 'var(--border-brass)',
+                        color: 'var(--fg-primary)',
+                      }}
+                    />
+                  </div>
                 </div>
               </div>
             </div>

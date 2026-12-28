@@ -405,6 +405,19 @@ export interface ImageBedItem {
   createdAt: string;
 }
 
+export interface AvatarFrameBinding {
+  enabled: boolean;
+  url: string;
+  title: string;
+  sourceType: 'upload' | 'external' | 'builtin';
+  insetPercent: number;
+  offsetYPercent: number;
+  opacity: number;
+  applyToUser: boolean;
+  applyToChar: boolean;
+  updatedAt: string;
+}
+
 export interface VoiceProfile {
   id: string;
   name: string;
@@ -462,6 +475,7 @@ export interface GlobalStyleConfig {
   globalCssSchemes?: GlobalCssScheme[];
   activeGlobalCssSchemeId?: string;
   phoneTheme?: PhoneThemeConfig;
+  avatarFrameBinding?: AvatarFrameBinding;
 }
 
 export type ApiPurpose = 'chat' | 'image' | 'voice' | 'memory';
@@ -471,15 +485,22 @@ export interface ApiPurposeBinding {
   modelId: string;
 }
 
+export type ApiEndpointFormat = 'auto' | 'openai' | 'anthropic' | 'gemini-native';
+
 export interface ApiEndpointProfile {
   id: string;
   name: string;
   providerType: 'builtin-gemini' | 'openai-compatible';
+  apiFormat?: ApiEndpointFormat;
   baseUrl: string;
   authToken: string;
   models: string[];
   favoriteModels: string[];
   purposes?: ApiPurpose[];
+  antiBlankRetry?: boolean;
+  enablePromptCache?: boolean;
+  temperature?: number;
+  maxTokens?: number;
   lastTestedAt?: string;
   lastTestOk?: boolean;
   lastTestMessage?: string;

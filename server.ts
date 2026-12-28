@@ -47,10 +47,18 @@ interface ChatRequestBody {
   messages?: IncomingMessage[];
 }
 
+type ApiEndpointFormat = 'auto' | 'openai' | 'anthropic' | 'gemini-native';
+
 interface CustomProxyBody extends ChatRequestBody {
   baseUrl?: string;
   authToken?: string;
   modelId?: string;
+  apiFormat?: ApiEndpointFormat;
+  antiBlankRetry?: boolean;
+  enablePromptCache?: boolean;
+  temperature?: number;
+  maxTokens?: number;
+  probeModelId?: string;
 }
 
 function clampString(value: unknown, maxLen: number): string {
@@ -62,13 +70,27 @@ function cleanInvisibleChars(raw: string): string {
   return raw.replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
 }
 
+function normalizeAuthTokenPool(raw: unknown): string[] {
+  if (typeof raw !== 'string') return [];
+  const cleaned = raw.replace(/[\u200B-\u200D\uFEFF\0]/g, '').replace(/\r\n?/g, '\n');
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of cleaned.split(/[\n,;]+/)) {
+    let token = part.trim();
+    token = token.replace(/^['"“”‘’]+|['"“”‘’]+$/g, '').trim();
+    token = token.replace(/^Bearer\s+/i, '').trim();
+    token = token.replace(/[\r\n\0]/g, '');
+    if (token && !seen.has(token)) {
+      seen.add(token);
+      out.push(token);
+      if (out.length >= 8) break;
+    }
+  }
+  return out;
+}
+
 function normalizeAuthToken(raw: unknown): string {
-  if (typeof raw !== 'string') return '';
-  let token = cleanInvisibleChars(raw);
-  // 去掉误粘的首尾引号或重复的 Bearer 前缀，并剔除控制字符
-  token = token.replace(/^['"]+|['"]+$/g, '').trim();
-  token = token.replace(/^Bearer\s+/i, '').trim();
-  return token.replace(/[\r\n\0]/g, '');
+  return normalizeAuthTokenPool(raw)[0] || '';
 }
 
 function isPrivateIpv4(ip: string): boolean {
@@ -181,6 +203,7 @@ function normalizeAndValidateBaseUrl(raw: unknown): { ok: true; url: string; has
     .replace(/\/completions$/i, '')
     .replace(/\/responses$/i, '')
     .replace(/\/messages$/i, '')
+    .replace(/\/models\/[^/]+:(?:stream)?generatecontent$/i, '')
     .replace(/\/images\/generations$/i, '')
     .replace(/\/images\/edits$/i, '')
     .replace(/\/audio\/speech$/i, '')
@@ -264,11 +287,13 @@ async function safeFetchRelay(
       }
       await res.body?.cancel().catch(() => {});
       const nextUrl = new URL(loc, currentUrl).toString();
-      // 跨主机重定向时不泄露 Authorization 头
+      // 跨主机重定向时不泄露任何认证请求头
       const prevHost = new URL(currentUrl).host.toLowerCase();
       const nextHost = new URL(nextUrl).host.toLowerCase();
       if (prevHost !== nextHost) {
         baseHeaders.delete('Authorization');
+        baseHeaders.delete('x-api-key');
+        baseHeaders.delete('x-goog-api-key');
       }
       // 303 重定向按规范切换为 GET（307/308 与多数 301/302 保留原方法与请求体）
       if (res.status === 303 && currentMethod !== 'GET' && currentMethod !== 'HEAD') {
@@ -486,8 +511,11 @@ app.post('/api/chat', async (req, res) => {
   res.flushHeaders?.();
 
   let clientClosed = false;
-  req.on('close', () => {
-    clientClosed = true;
+  // Express 中 POST 请求体读完会触发 req.close，需监听 res.close 判断客户端真正断开
+  res.on('close', () => {
+    if (!res.writableEnded) {
+      clientClosed = true;
+    }
   });
 
   const sendEvent = (payload: Record<string, unknown>) => {
@@ -605,12 +633,174 @@ function buildChatCompletionsUrl(baseUrl: string): string {
   return joinEndpointUrl(baseUrl, 'chat/completions');
 }
 
+function buildAnthropicMessagesUrl(baseUrl: string): string {
+  return joinEndpointUrl(baseUrl, 'messages');
+}
+
+function buildGeminiModelsBase(baseUrl: string): string {
+  const clean = baseUrl.replace(/\/+$/, '');
+  if (/\/v\d+(?:beta)?$/i.test(clean)) return clean;
+  return `${clean}/v1beta`;
+}
+
+function buildGeminiGenerateUrl(baseUrl: string, modelId: string, stream: boolean): string {
+  const safeModel = encodeURIComponent(modelId.replace(/^models\//i, ''));
+  const action = stream ? 'streamGenerateContent?alt=sse' : 'generateContent';
+  return `${buildGeminiModelsBase(baseUrl)}/models/${safeModel}:${action}`;
+}
+
 function buildImageGenerationsUrl(baseUrl: string): string {
   return joinEndpointUrl(baseUrl, 'images/generations');
 }
 
 function buildAudioSpeechUrl(baseUrl: string): string {
   return joinEndpointUrl(baseUrl, 'audio/speech');
+}
+
+type ResolvedFormat = 'openai' | 'anthropic' | 'gemini-native';
+
+function resolveApiFormat(
+  requested: unknown,
+  baseUrl: string,
+  modelId?: string
+): ResolvedFormat {
+  if (requested === 'openai' || requested === 'anthropic' || requested === 'gemini-native') {
+    return requested;
+  }
+  const lowerUrl = baseUrl.toLowerCase();
+  if (lowerUrl.includes('api.anthropic.com') || /\/anthropic(?:\/|$)/.test(lowerUrl)) {
+    return 'anthropic';
+  }
+  if (
+    lowerUrl.includes('generativelanguage.googleapis.com') &&
+    !lowerUrl.includes('/openai')
+  ) {
+    return 'gemini-native';
+  }
+  if (/\/v1beta\/?$/i.test(lowerUrl) && !lowerUrl.includes('/openai')) {
+    return 'gemini-native';
+  }
+  if (modelId && /^models\/gemini/i.test(modelId.trim()) && lowerUrl.includes('googleapis')) {
+    return 'gemini-native';
+  }
+  return 'openai';
+}
+
+function buildProtocolHeaders(
+  format: ResolvedFormat,
+  token: string,
+  accept: string
+): Record<string, string> {
+  const headers: Record<string, string> = { Accept: accept };
+  if (format === 'anthropic') {
+    if (token) headers['x-api-key'] = token;
+    headers['anthropic-version'] = '2023-06-01';
+  } else if (format === 'gemini-native') {
+    if (token) headers['x-goog-api-key'] = token;
+  } else {
+    if (token) headers.Authorization = `Bearer ${token}`;
+  }
+  return headers;
+}
+
+function mergeConsecutiveMessages(
+  input: Array<{ role: 'user' | 'assistant'; content: string }>
+): Array<{ role: 'user' | 'assistant'; content: string }> {
+  const merged: Array<{ role: 'user' | 'assistant'; content: string }> = [];
+  for (const m of input) {
+    const content = m.content.trim();
+    if (!content) continue;
+    const prev = merged[merged.length - 1];
+    if (prev && prev.role === m.role) {
+      prev.content = `${prev.content}\n\n${content}`;
+    } else {
+      merged.push({ role: m.role, content });
+    }
+  }
+  // Anthropic / Gemini 原生接口要求首条消息为 user
+  if (merged.length > 0 && merged[0].role === 'assistant') {
+    merged.unshift({ role: 'user', content: '请继续。' });
+  }
+  return merged;
+}
+
+interface NormalizedUsage {
+  promptTokens?: number;
+  completionTokens?: number;
+  cachedTokens?: number;
+}
+
+function extractOpenAiUsage(raw: unknown): NormalizedUsage | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const u = raw as {
+    prompt_tokens?: unknown;
+    completion_tokens?: unknown;
+    prompt_tokens_details?: { cached_tokens?: unknown };
+    prompt_cache_hit_tokens?: unknown;
+    cached_tokens?: unknown;
+  };
+  const promptTokens = typeof u.prompt_tokens === 'number' ? u.prompt_tokens : undefined;
+  const completionTokens =
+    typeof u.completion_tokens === 'number' ? u.completion_tokens : undefined;
+  const cachedTokens =
+    typeof u.prompt_tokens_details?.cached_tokens === 'number'
+      ? u.prompt_tokens_details.cached_tokens
+      : typeof u.prompt_cache_hit_tokens === 'number'
+      ? u.prompt_cache_hit_tokens
+      : typeof u.cached_tokens === 'number'
+      ? u.cached_tokens
+      : undefined;
+  if (promptTokens === undefined && completionTokens === undefined && cachedTokens === undefined) {
+    return undefined;
+  }
+  return { promptTokens, completionTokens, cachedTokens };
+}
+
+function extractAnthropicUsage(raw: unknown): NormalizedUsage | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const u = raw as {
+    input_tokens?: unknown;
+    output_tokens?: unknown;
+    cache_read_input_tokens?: unknown;
+    cache_creation_input_tokens?: unknown;
+  };
+  const promptTokens = typeof u.input_tokens === 'number' ? u.input_tokens : undefined;
+  const completionTokens = typeof u.output_tokens === 'number' ? u.output_tokens : undefined;
+  const cachedTokens =
+    typeof u.cache_read_input_tokens === 'number' ? u.cache_read_input_tokens : undefined;
+  if (promptTokens === undefined && completionTokens === undefined && cachedTokens === undefined) {
+    return undefined;
+  }
+  return { promptTokens, completionTokens, cachedTokens };
+}
+
+function extractGeminiUsage(raw: unknown): NormalizedUsage | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const u = raw as {
+    promptTokenCount?: unknown;
+    candidatesTokenCount?: unknown;
+    cachedContentTokenCount?: unknown;
+  };
+  const promptTokens = typeof u.promptTokenCount === 'number' ? u.promptTokenCount : undefined;
+  const completionTokens =
+    typeof u.candidatesTokenCount === 'number' ? u.candidatesTokenCount : undefined;
+  const cachedTokens =
+    typeof u.cachedContentTokenCount === 'number' ? u.cachedContentTokenCount : undefined;
+  if (promptTokens === undefined && completionTokens === undefined && cachedTokens === undefined) {
+    return undefined;
+  }
+  return { promptTokens, completionTokens, cachedTokens };
+}
+
+function formatUsageBrief(usage?: NormalizedUsage): string {
+  if (!usage) return '';
+  const parts: string[] = [];
+  if (typeof usage.promptTokens === 'number') parts.push(`输入 ${usage.promptTokens}`);
+  if (typeof usage.cachedTokens === 'number' && usage.cachedTokens > 0) {
+    parts.push(`命中缓存 ${usage.cachedTokens}`);
+  }
+  if (typeof usage.completionTokens === 'number') parts.push(`输出 ${usage.completionTokens}`);
+  return parts.length > 0 ? `（${parts.join(' / ')} tokens）` : '';
 }
 
 function isModelNotFoundError(bodyText: string): boolean {
@@ -628,6 +818,36 @@ function isModelNotFoundError(bodyText: string): boolean {
   );
 }
 
+function isStreamOptionsUnsupported(bodyText: string): boolean {
+  const lower = bodyText.toLowerCase();
+  return (
+    lower.includes('stream_options') ||
+    lower.includes('include_usage') ||
+    lower.includes('unknown field') ||
+    lower.includes('unrecognized request argument') ||
+    lower.includes('extra inputs are not permitted')
+  );
+}
+
+function isCacheControlUnsupported(bodyText: string): boolean {
+  const lower = bodyText.toLowerCase();
+  return (
+    lower.includes('cache_control') ||
+    lower.includes('ephemeral') ||
+    (lower.includes('system') && lower.includes('string'))
+  );
+}
+
+function sanitizeOptionalTemperature(val: unknown): number | undefined {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return undefined;
+  return Math.min(2, Math.max(0, val));
+}
+
+function sanitizeOptionalMaxTokens(val: unknown): number | undefined {
+  if (typeof val !== 'number' || !Number.isFinite(val) || val <= 0) return undefined;
+  return Math.min(32768, Math.round(val));
+}
+
 function buildFriendlyStatusHint(status: number, bodyText: string, targetUrl?: string, modelId?: string): string {
   const lower = bodyText.toLowerCase();
   const snippet = bodyText.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140);
@@ -635,7 +855,7 @@ function buildFriendlyStatusHint(status: number, bodyText: string, targetUrl?: s
     return '中转站开启了 Cloudflare 人机验证/防火墙，拦截了服务器请求，请尝试更换直连 API 地址或关闭该线路的盾。';
   }
   if (status === 401) {
-    return '令牌无效或未授权（401），请确认密钥是否复制完整（无需手动加 Bearer）。';
+    return '令牌无效或未授权（401），请确认密钥是否复制完整（无需手动加 Bearer，支持多 Key 换行轮询）。';
   }
   if (status === 403) {
     return `访问被拒绝（403），可能是密钥无权限、IP 受限或防火墙拦截${snippet ? `：${snippet}` : ''}。`;
@@ -645,10 +865,10 @@ function buildFriendlyStatusHint(status: number, bodyText: string, targetUrl?: s
       return `中转站已连通，但未找到模型${modelId ? `「${modelId}」` : ''}或当前令牌无该模型分组权限（404）${snippet ? `：${snippet}` : ''}。`;
     }
     const urlPart = targetUrl ? `（已请求 ${targetUrl}）` : '';
-    return `接口路径返回 404${urlPart}${snippet ? `：${snippet}` : ''}。请核对中转站提供的完整 OpenAI 兼容地址（通常以 /v1 结尾）。`;
+    return `接口路径返回 404${urlPart}${snippet ? `：${snippet}` : ''}。请核对中转站提供的完整接口地址与协议类型。`;
   }
   if (status === 429) {
-    return '中转站提示额度不足或请求过于频繁（429），请稍后再试或检查账户余额。';
+    return '中转站提示额度不足或请求过于频繁（429），可稍后再试或添加多个备用 Key 自动轮询。';
   }
   if (status >= 500) {
     return `中转站服务端异常（${status}），请稍后重试或联系站点管理员。`;
@@ -656,7 +876,7 @@ function buildFriendlyStatusHint(status: number, bodyText: string, targetUrl?: s
   return snippet ? `连接返回状态码 ${status}：${snippet}` : `连接返回状态码 ${status}，请检查接口地址或访问令牌。`;
 }
 
-// 自定义 OpenAI 兼容地址：测试连通性并拉取可选模型清单（兼容省略 /v1、子路径与未开放 /models 等中转站）
+// 自定义接口：测试连通性并拉取可选模型清单（兼容 OpenAI / Anthropic / Gemini 原生、多 Key 轮询与真实对话探针）
 app.post('/api/custom-proxy/test', async (req, res) => {
   const body = (req.body ?? {}) as CustomProxyBody;
   const validated = normalizeAndValidateBaseUrl(body.baseUrl);
@@ -665,43 +885,72 @@ app.post('/api/custom-proxy/test', async (req, res) => {
     return;
   }
 
-  const token = normalizeAuthToken(body.authToken);
-  const headers: Record<string, string> = { Accept: 'application/json' };
-  if (token) headers.Authorization = `Bearer ${token}`;
+  const tokenPool = normalizeAuthTokenPool(body.authToken);
+  const activeTokens = tokenPool.length > 0 ? tokenPool : [''];
+  const requestedFormat = body.apiFormat || 'auto';
+  const format = resolveApiFormat(requestedFormat, validated.url, body.probeModelId);
+  const probeModelId = clampString(body.probeModelId, 160).trim();
 
-  const candidates = buildCandidateBaseUrls(validated.url, validated.hasExplicitPath);
+  const candidates =
+    format === 'gemini-native'
+      ? [buildGeminiModelsBase(validated.url)]
+      : buildCandidateBaseUrls(validated.url, validated.hasExplicitPath);
+
   const startedAt = Date.now();
   const triedDetails: string[] = [];
   let lastStatus = 0;
   let lastError = '';
   let lastUrl = '';
 
+  const formatLabel =
+    format === 'anthropic'
+      ? 'Anthropic 协议'
+      : format === 'gemini-native'
+      ? 'Gemini 原生协议'
+      : 'OpenAI 兼容协议';
+
   try {
+    let resolvedBaseUrl = '';
+    let discoveredModels: string[] = [];
+
     for (const candidateBase of candidates) {
       const modelsUrl = buildModelsUrl(candidateBase);
       lastUrl = modelsUrl;
-      let upstream: Response;
-      try {
-        upstream = await safeFetchRelay(modelsUrl, {
-          method: 'GET',
-          headers,
-          signal: AbortSignal.timeout(12000),
-        });
-      } catch (err) {
-        const netMsg = formatRelayNetworkError(err);
-        triedDetails.push(`${modelsUrl} -> 连接异常`);
-        lastError = netMsg;
-        // 域名解析或安全拦截无需继续重试其他路径
-        if (netMsg.includes('无法解析') || netMsg.includes('安全限制')) {
-          res.status(502).json({ ok: false, latencyMs: Date.now() - startedAt, error: netMsg });
-          return;
+      let upstream: Response | null = null;
+      let rawText = '';
+      let contentType = '';
+
+      for (let keyIdx = 0; keyIdx < activeTokens.length; keyIdx += 1) {
+        const headers = buildProtocolHeaders(format, activeTokens[keyIdx], 'application/json');
+        try {
+          const attempt = await safeFetchRelay(modelsUrl, {
+            method: 'GET',
+            headers,
+            signal: AbortSignal.timeout(12000),
+          });
+          upstream = attempt;
+          contentType = (attempt.headers.get('content-type') || '').toLowerCase();
+          rawText = await attempt.text().catch(() => '');
+          if (attempt.ok) break;
+          if ((attempt.status === 401 || attempt.status === 429) && keyIdx < activeTokens.length - 1) {
+            continue;
+          }
+          break;
+        } catch (err) {
+          const netMsg = formatRelayNetworkError(err);
+          triedDetails.push(`${modelsUrl} -> 连接异常`);
+          lastError = netMsg;
+          if (netMsg.includes('无法解析') || netMsg.includes('安全限制')) {
+            res.status(502).json({ ok: false, latencyMs: Date.now() - startedAt, error: netMsg });
+            return;
+          }
+          upstream = null;
+          break;
         }
-        continue;
       }
 
-      const latencyMs = Date.now() - startedAt;
-      const contentType = (upstream.headers.get('content-type') || '').toLowerCase();
-      const rawText = await upstream.text().catch(() => '');
+      if (!upstream) continue;
+
       const trimmed = rawText.trim();
       const looksLikeHtml =
         contentType.includes('text/html') || /^<!doctype html|^<html[\s>]/i.test(trimmed);
@@ -722,95 +971,202 @@ app.post('/api/custom-proxy/test', async (req, res) => {
           lastError = `中转站返回的内容不是标准 JSON（${modelsUrl}），请检查接口地址是否填写正确。`;
           continue;
         }
-        const models = extractModelsFromPayload(parsed);
-        const autoFixedNote =
-          candidateBase !== validated.url ? `，已自动适配为 ${candidateBase}` : '';
-        res.json({
-          ok: true,
-          latencyMs,
-          models,
-          resolvedBaseUrl: candidateBase,
-          message:
-            models.length > 0
-              ? `连接成功（${latencyMs}ms），获取到 ${models.length} 个模型${autoFixedNote}。`
-              : `连接成功（${latencyMs}ms）${autoFixedNote}。如未列出模型，可在下方手动添加。`,
-        });
-        return;
+        discoveredModels = extractModelsFromPayload(parsed);
+        resolvedBaseUrl = candidateBase;
+        break;
       }
 
       lastStatus = upstream.status;
       triedDetails.push(`${modelsUrl} -> ${upstream.status}`);
       lastError = buildFriendlyStatusHint(upstream.status, rawText, modelsUrl);
 
-      // 401 说明路径通了但密钥错误，直接返回明确提示
       if (upstream.status === 401) {
-        res.status(401).json({ ok: false, latencyMs, error: lastError });
+        res.status(401).json({
+          ok: false,
+          latencyMs: Date.now() - startedAt,
+          detectedFormat: format,
+          error: lastError,
+        });
         return;
       }
-
-      // 404 / 405 / 501 / 403 继续尝试下一个候选路径
       if ([403, 404, 405, 501].includes(upstream.status)) {
         continue;
       }
       break;
     }
 
-    // 兜底：部分中转站禁用了 GET /models（无论前一个路径是否返回了 HTML 404），直接轻量探测 POST /chat/completions
-    for (const candidateBase of candidates) {
-      const chatUrl = buildChatCompletionsUrl(candidateBase);
+    // 兜底探测：部分中转站禁用了 GET /models，直接发轻量对话探针确认在线
+    if (!resolvedBaseUrl) {
+      for (const candidateBase of candidates) {
+        const probeModel = probeModelId || '__ping__';
+        const probeUrl =
+          format === 'anthropic'
+            ? buildAnthropicMessagesUrl(candidateBase)
+            : format === 'gemini-native'
+            ? buildGeminiGenerateUrl(candidateBase, probeModel, false)
+            : buildChatCompletionsUrl(candidateBase);
+        const probePayload =
+          format === 'anthropic'
+            ? {
+                model: probeModel,
+                max_tokens: 8,
+                messages: [{ role: 'user', content: 'hi' }],
+              }
+            : format === 'gemini-native'
+            ? {
+                contents: [{ role: 'user', parts: [{ text: 'hi' }] }],
+                generationConfig: { maxOutputTokens: 8 },
+              }
+            : {
+                model: probeModel,
+                max_tokens: 8,
+                messages: [{ role: 'user', content: 'hi' }],
+              };
+
+        for (let keyIdx = 0; keyIdx < activeTokens.length; keyIdx += 1) {
+          try {
+            const headers = {
+              ...buildProtocolHeaders(format, activeTokens[keyIdx], 'application/json'),
+              'Content-Type': 'application/json',
+            };
+            const probeRes = await safeFetchRelay(probeUrl, {
+              method: 'POST',
+              headers,
+              signal: AbortSignal.timeout(10000),
+              body: JSON.stringify(probePayload),
+            });
+            const probeType = (probeRes.headers.get('content-type') || '').toLowerCase();
+            const probeText = await probeRes.text().catch(() => '');
+            const isJson =
+              probeType.includes('application/json') || probeText.trim().startsWith('{');
+            if (isJson && (probeRes.status === 401 || probeRes.status === 429) && keyIdx < activeTokens.length - 1) {
+              continue;
+            }
+            if (isJson && probeRes.status === 401) {
+              res.status(401).json({
+                ok: false,
+                latencyMs: Date.now() - startedAt,
+                detectedFormat: format,
+                error: buildFriendlyStatusHint(401, probeText, probeUrl),
+              });
+              return;
+            }
+            if (
+              isJson &&
+              ([200, 400, 422].includes(probeRes.status) ||
+                (probeRes.status === 404 && isModelNotFoundError(probeText)))
+            ) {
+              const latencyMs = Date.now() - startedAt;
+              const autoFixedNote =
+                candidateBase !== validated.url ? `，已自动适配为 ${candidateBase}` : '';
+              const keyPoolNote =
+                tokenPool.length > 1 ? `，已载入 ${tokenPool.length} 个 Key 轮询` : '';
+              res.json({
+                ok: true,
+                latencyMs,
+                models: [],
+                resolvedBaseUrl: candidateBase,
+                detectedFormat: format,
+                keyCount: tokenPool.length,
+                message: `对话接口在线（${formatLabel} · ${latencyMs}ms${autoFixedNote}${keyPoolNote}），未开放模型列表，请手动添加模型名。`,
+              });
+              return;
+            }
+            if (probeRes.status === 404) {
+              triedDetails.push(`${probeUrl} -> 404`);
+            }
+            break;
+          } catch {
+            break;
+          }
+        }
+      }
+
+      const detailSuffix =
+        triedDetails.length > 0 ? `（已尝试：${triedDetails.slice(0, 4).join('；')}）` : '';
+      const baseMsg = lastError || buildFriendlyStatusHint(lastStatus || 404, '', lastUrl);
+      res.status(lastStatus && lastStatus >= 400 && lastStatus < 600 ? lastStatus : 502).json({
+        ok: false,
+        latencyMs: Date.now() - startedAt,
+        detectedFormat: format,
+        error: `${baseMsg}${lastStatus === 404 ? detailSuffix : ''}`,
+      });
+      return;
+    }
+
+    // 若用户显式指定了探测模型，额外跑一次真实极短对话探针，避免「/models 通但聊天 404/无渠道」
+    let probeNote = '';
+    let probeUsage: NormalizedUsage | undefined;
+    if (probeModelId) {
+      const probeUrl =
+        format === 'anthropic'
+          ? buildAnthropicMessagesUrl(resolvedBaseUrl)
+          : format === 'gemini-native'
+          ? buildGeminiGenerateUrl(resolvedBaseUrl, probeModelId, false)
+          : buildChatCompletionsUrl(resolvedBaseUrl);
+      const probePayload =
+        format === 'anthropic'
+          ? {
+              model: probeModelId,
+              max_tokens: 12,
+              messages: [{ role: 'user', content: '回复 OK' }],
+            }
+          : format === 'gemini-native'
+          ? {
+              contents: [{ role: 'user', parts: [{ text: '回复 OK' }] }],
+              generationConfig: { maxOutputTokens: 12 },
+            }
+          : {
+              model: probeModelId,
+              max_tokens: 12,
+              messages: [{ role: 'user', content: '回复 OK' }],
+            };
       try {
-        const probeRes = await safeFetchRelay(chatUrl, {
+        const probeRes = await safeFetchRelay(probeUrl, {
           method: 'POST',
           headers: {
-            ...headers,
+            ...buildProtocolHeaders(format, activeTokens[0], 'application/json'),
             'Content-Type': 'application/json',
           },
-          signal: AbortSignal.timeout(10000),
-          body: JSON.stringify({ model: '__ping__', messages: [{ role: 'user', content: 'hi' }] }),
+          signal: AbortSignal.timeout(15000),
+          body: JSON.stringify(probePayload),
         });
-        const probeType = (probeRes.headers.get('content-type') || '').toLowerCase();
         const probeText = await probeRes.text().catch(() => '');
-        const isJson = probeType.includes('application/json') || probeText.trim().startsWith('{');
-        if (isJson && probeRes.status === 401) {
-          res.status(401).json({
-            ok: false,
-            latencyMs: Date.now() - startedAt,
-            error: buildFriendlyStatusHint(401, probeText, chatUrl),
-          });
-          return;
+        if (probeRes.ok) {
+          const parsed = probeText.trim().startsWith('{')
+            ? (JSON.parse(probeText) as { usage?: unknown; usageMetadata?: unknown })
+            : {};
+          probeUsage =
+            format === 'anthropic'
+              ? extractAnthropicUsage(parsed.usage)
+              : format === 'gemini-native'
+              ? extractGeminiUsage(parsed.usageMetadata)
+              : extractOpenAiUsage(parsed.usage);
+          probeNote = ` · 对话探针「${probeModelId}」通过${formatUsageBrief(probeUsage)}`;
+        } else {
+          probeNote = ` · 但对话探针「${probeModelId}」失败：${buildFriendlyStatusHint(probeRes.status, probeText, probeUrl, probeModelId)}`;
         }
-        // 200/400/422 或返回明确「模型不存在/无可用渠道」的 404 JSON，均说明对话接口真实在线！
-        if (
-          isJson &&
-          ([200, 400, 422].includes(probeRes.status) ||
-            (probeRes.status === 404 && isModelNotFoundError(probeText)))
-        ) {
-          const autoFixedNote =
-            candidateBase !== validated.url ? `，已自动适配为 ${candidateBase}` : '';
-          res.json({
-            ok: true,
-            latencyMs: Date.now() - startedAt,
-            models: [],
-            resolvedBaseUrl: candidateBase,
-            message: `中转站对话接口已连通（未开放模型列表${autoFixedNote}），请在下方手动添加可用模型名。`,
-          });
-          return;
-        }
-        if (probeRes.status === 404) {
-          triedDetails.push(`${chatUrl} -> 404`);
-        }
-      } catch {
-        // 忽略探测异常，继续回落到汇总提示
+      } catch (err) {
+        probeNote = ` · 对话探针异常：${formatRelayNetworkError(err)}`;
       }
     }
 
-    const detailSuffix =
-      triedDetails.length > 0 ? `（已尝试：${triedDetails.slice(0, 4).join('；')}）` : '';
-    const baseMsg = lastError || buildFriendlyStatusHint(lastStatus || 404, '', lastUrl);
-    res.status(lastStatus && lastStatus >= 400 && lastStatus < 600 ? lastStatus : 502).json({
-      ok: false,
-      latencyMs: Date.now() - startedAt,
-      error: `${baseMsg}${lastStatus === 404 ? detailSuffix : ''}`,
+    const latencyMs = Date.now() - startedAt;
+    const autoFixedNote =
+      resolvedBaseUrl !== validated.url ? `，已自动适配为 ${resolvedBaseUrl}` : '';
+    const keyPoolNote = tokenPool.length > 1 ? `，已载入 ${tokenPool.length} 个 Key 轮询` : '';
+    res.json({
+      ok: true,
+      latencyMs,
+      models: discoveredModels,
+      resolvedBaseUrl,
+      detectedFormat: format,
+      keyCount: tokenPool.length,
+      usage: probeUsage,
+      message:
+        discoveredModels.length > 0
+          ? `连接成功（${formatLabel} · ${latencyMs}ms），获取到 ${discoveredModels.length} 个模型${autoFixedNote}${keyPoolNote}${probeNote}。`
+          : `连接成功（${formatLabel} · ${latencyMs}ms）${autoFixedNote}${keyPoolNote}${probeNote}。如未列出模型，可在下方手动添加。`,
     });
   } catch (err) {
     res.status(502).json({
@@ -821,7 +1177,7 @@ app.post('/api/custom-proxy/test', async (req, res) => {
   }
 });
 
-// 自定义 OpenAI 兼容地址：安全代理聊天请求（支持 404 自动回退 /v1、思考链分离与非流式 JSON 回退）
+// 自定义接口：安全代理聊天请求（支持 OpenAI / Anthropic / Gemini 原生、多 Key 轮询、防空回自动重试与前缀缓存/用量解析）
 app.post('/api/custom-proxy/chat', async (req, res) => {
   const body = (req.body ?? {}) as CustomProxyBody;
   const validated = normalizeAndValidateBaseUrl(body.baseUrl);
@@ -836,159 +1192,385 @@ app.post('/api/custom-proxy/chat', async (req, res) => {
     return;
   }
 
-  const token = normalizeAuthToken(body.authToken);
+  const tokenPool = normalizeAuthTokenPool(body.authToken);
+  const activeTokens = tokenPool.length > 0 ? tokenPool : [''];
+  const format = resolveApiFormat(body.apiFormat, validated.url, modelId);
+  const antiBlankRetry = body.antiBlankRetry !== false;
+  const enablePromptCache = body.enablePromptCache !== false;
+  const temperature = sanitizeOptionalTemperature(body.temperature);
+  const maxTokens = sanitizeOptionalMaxTokens(body.maxTokens);
+
   const systemInstruction = clampString(body.systemInstruction, 32000).trim();
   const rawMessages = Array.isArray(body.messages) ? body.messages : [];
-  const messages = [
-    ...(systemInstruction ? [{ role: 'system', content: systemInstruction }] : []),
-    ...rawMessages
-      .filter(
-        (m): m is IncomingMessage =>
-          Boolean(m) &&
-          (m.role === 'user' || m.role === 'assistant') &&
-          typeof m.content === 'string' &&
-          m.content.trim().length > 0
-      )
-      .slice(-40)
-      .map((m) => ({ role: m.role, content: clampString(m.content, 8000) })),
-  ];
+  const filteredMsgs = rawMessages
+    .filter(
+      (m): m is IncomingMessage =>
+        Boolean(m) &&
+        (m.role === 'user' || m.role === 'assistant') &&
+        typeof m.content === 'string' &&
+        m.content.trim().length > 0
+    )
+    .slice(-40)
+    .map((m) => ({ role: m.role, content: clampString(m.content, 8000) }));
+
+  if (filteredMsgs.length === 0) {
+    res.status(400).json({ error: '消息内容不能为空。' });
+    return;
+  }
+
+  const normalizedConversation =
+    format === 'anthropic' || format === 'gemini-native'
+      ? mergeConsecutiveMessages(filteredMsgs)
+      : filteredMsgs;
 
   const shouldStream = body.stream !== false;
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    Accept: shouldStream ? 'text/event-stream, application/json' : 'application/json',
-  };
-  if (token) headers.Authorization = `Bearer ${token}`;
-
-  const candidates = buildCandidateBaseUrls(validated.url, validated.hasExplicitPath);
+  const candidates =
+    format === 'gemini-native'
+      ? [buildGeminiModelsBase(validated.url)]
+      : buildCandidateBaseUrls(validated.url, validated.hasExplicitPath);
   const startedAt = Date.now();
   const abortController = new AbortController();
   const timeoutTimer = setTimeout(() => abortController.abort(), 120000);
-  req.on('close', () => {
+  // Express 中 POST 请求体读完会触发 req.close，需监听 res.close 避免误取消流式响应
+  res.on('close', () => {
     if (!res.writableEnded) abortController.abort();
   });
 
-  try {
-    let upstream: Response | null = null;
-    let chosenUrl = buildChatCompletionsUrl(validated.url);
+  const buildPayload = (streamMode: boolean, opts?: { includeUsage?: boolean; useCacheControl?: boolean }) => {
+    if (format === 'anthropic') {
+      const useCache =
+        Boolean(opts?.useCacheControl) && enablePromptCache && systemInstruction.length >= 256;
+      return {
+        model: modelId,
+        max_tokens: maxTokens ?? 4096,
+        stream: streamMode,
+        ...(temperature !== undefined ? { temperature } : {}),
+        ...(systemInstruction
+          ? {
+              system: useCache
+                ? [{ type: 'text', text: systemInstruction, cache_control: { type: 'ephemeral' } }]
+                : systemInstruction,
+            }
+          : {}),
+        messages: normalizedConversation,
+      };
+    }
+
+    if (format === 'gemini-native') {
+      const genConfig: Record<string, unknown> = {};
+      if (temperature !== undefined) genConfig.temperature = temperature;
+      if (maxTokens !== undefined) genConfig.maxOutputTokens = maxTokens;
+      return {
+        ...(systemInstruction
+          ? { systemInstruction: { parts: [{ text: systemInstruction }] } }
+          : {}),
+        contents: normalizedConversation.map((m) => ({
+          role: m.role === 'assistant' ? 'model' : 'user',
+          parts: [{ text: m.content }],
+        })),
+        ...(Object.keys(genConfig).length > 0 ? { generationConfig: genConfig } : {}),
+      };
+    }
+
+    const messages = [
+      ...(systemInstruction ? [{ role: 'system', content: systemInstruction }] : []),
+      ...normalizedConversation,
+    ];
+    return {
+      model: modelId,
+      messages,
+      stream: streamMode,
+      ...(temperature !== undefined ? { temperature } : {}),
+      ...(maxTokens !== undefined ? { max_tokens: maxTokens } : {}),
+      ...(streamMode && opts?.includeUsage ? { stream_options: { include_usage: true } } : {}),
+    };
+  };
+
+  const buildTargetUrl = (base: string, streamMode: boolean) => {
+    if (format === 'anthropic') return buildAnthropicMessagesUrl(base);
+    if (format === 'gemini-native') return buildGeminiGenerateUrl(base, modelId, streamMode);
+    return buildChatCompletionsUrl(base);
+  };
+
+  const parseNonStreamResult = (
+    rawText: string,
+    upstreamType: string
+  ): { ok: true; text: string; thought: string; usage?: NormalizedUsage } | { ok: false; error: string } => {
+    let data: Record<string, unknown> = {};
+    try {
+      data = rawText ? (JSON.parse(rawText) as Record<string, unknown>) : {};
+    } catch {
+      return {
+        ok: false,
+        error: upstreamType.includes('text/html')
+          ? '中转站返回了网页而非接口数据，请检查地址末尾是否需要加上 /v1。'
+          : '中转站返回的数据格式异常，请检查地址或模型名。',
+      };
+    }
+    const errObj = data.error as { message?: string } | undefined;
+    if (errObj?.message) {
+      return { ok: false, error: `上游报错：${errObj.message.slice(0, 180)}` };
+    }
+
+    if (format === 'anthropic') {
+      const contentArr = Array.isArray(data.content) ? data.content : [];
+      let text = '';
+      let thought = '';
+      for (const block of contentArr) {
+        if (!block || typeof block !== 'object') continue;
+        const b = block as { type?: string; text?: string; thinking?: string };
+        if (b.type === 'thinking' && typeof b.thinking === 'string') {
+          thought += b.thinking;
+        } else if (typeof b.text === 'string') {
+          text += b.text;
+        }
+      }
+      return { ok: true, text, thought, usage: extractAnthropicUsage(data.usage) };
+    }
+
+    if (format === 'gemini-native') {
+      const candidatesArr = Array.isArray(data.candidates) ? data.candidates : [];
+      const firstCand = candidatesArr[0] as { content?: { parts?: unknown[] } } | undefined;
+      const parts = Array.isArray(firstCand?.content?.parts) ? firstCand.content.parts : [];
+      let text = '';
+      let thought = '';
+      for (const p of parts) {
+        if (!p || typeof p !== 'object') continue;
+        const part = p as { thought?: boolean; text?: string };
+        if (typeof part.text === 'string') {
+          if (part.thought) thought += part.text;
+          else text += part.text;
+        }
+      }
+      return { ok: true, text, thought, usage: extractGeminiUsage(data.usageMetadata) };
+    }
+
+    const choices = Array.isArray(data.choices) ? data.choices : [];
+    const msg = (choices[0] as { message?: { content?: unknown; reasoning_content?: string; reasoning?: string } } | undefined)?.message;
+    const text = extractTextContent(msg?.content);
+    const thought = msg?.reasoning_content || msg?.reasoning || '';
+    return { ok: true, text, thought, usage: extractOpenAiUsage(data.usage) };
+  };
+
+  const executeRelayRequest = async (streamMode: boolean): Promise<{
+    upstream?: Response;
+    chosenBase: string;
+    chosenUrl: string;
+    chosenToken: string;
+    errorStatus?: number;
+    errorMessage?: string;
+  }> => {
+    let chosenBase = candidates[0];
+    let chosenUrl = buildTargetUrl(chosenBase, streamMode);
     let lastErrText = '';
     let lastStatus = 0;
-
     const triedUrls: string[] = [];
+
     for (let idx = 0; idx < candidates.length; idx += 1) {
-      const candidateUrl = buildChatCompletionsUrl(candidates[idx]);
+      const candidateBase = candidates[idx];
+      const candidateUrl = buildTargetUrl(candidateBase, streamMode);
+      chosenBase = candidateBase;
       chosenUrl = candidateUrl;
       triedUrls.push(candidateUrl);
-      const attempt = await safeFetchRelay(candidateUrl, {
-        method: 'POST',
-        headers,
-        signal: abortController.signal,
-        body: JSON.stringify({
-          model: modelId,
-          messages,
-          stream: shouldStream,
-        }),
-      });
 
-      if (attempt.ok) {
-        upstream = attempt;
+      let includeUsage = format === 'openai' && streamMode;
+      let useCacheControl = format === 'anthropic' && enablePromptCache;
+
+      for (let keyIdx = 0; keyIdx < activeTokens.length; keyIdx += 1) {
+        const currentToken = activeTokens[keyIdx];
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json',
+          ...buildProtocolHeaders(
+            format,
+            currentToken,
+            streamMode ? 'text/event-stream, application/json' : 'application/json'
+          ),
+        };
+
+        let attempt = await safeFetchRelay(candidateUrl, {
+          method: 'POST',
+          headers,
+          signal: abortController.signal,
+          body: JSON.stringify(buildPayload(streamMode, { includeUsage, useCacheControl })),
+        });
+
+        // 兼容性回退：部分中转站不支持 stream_options 或 Anthropic cache_control 数组 system
+        if (attempt.status === 400) {
+          const err400 = await attempt.text().catch(() => '');
+          if (includeUsage && isStreamOptionsUnsupported(err400)) {
+            includeUsage = false;
+            attempt = await safeFetchRelay(candidateUrl, {
+              method: 'POST',
+              headers,
+              signal: abortController.signal,
+              body: JSON.stringify(buildPayload(streamMode, { includeUsage: false, useCacheControl })),
+            });
+          } else if (useCacheControl && isCacheControlUnsupported(err400)) {
+            useCacheControl = false;
+            attempt = await safeFetchRelay(candidateUrl, {
+              method: 'POST',
+              headers,
+              signal: abortController.signal,
+              body: JSON.stringify(buildPayload(streamMode, { includeUsage, useCacheControl: false })),
+            });
+          } else {
+            lastStatus = 400;
+            lastErrText = err400;
+            return {
+              chosenBase,
+              chosenUrl,
+              chosenToken: currentToken,
+              errorStatus: 400,
+              errorMessage: buildFriendlyStatusHint(400, err400, candidateUrl, modelId),
+            };
+          }
+        }
+
+        if (attempt.ok) {
+          return {
+            upstream: attempt,
+            chosenBase: candidateBase,
+            chosenUrl: candidateUrl,
+            chosenToken: currentToken,
+          };
+        }
+
+        lastStatus = attempt.status;
+        lastErrText = await attempt.text().catch(() => '');
+
+        // 多 Key 轮询：401 / 429 自动尝试下一个备用密钥
+        if ((attempt.status === 401 || attempt.status === 429) && keyIdx < activeTokens.length - 1) {
+          continue;
+        }
+
+        const shouldRetryNextPath =
+          idx < candidates.length - 1 &&
+          (attempt.status === 405 || (attempt.status === 404 && !isModelNotFoundError(lastErrText)));
+
+        if (!shouldRetryNextPath) {
+          const baseHint = buildFriendlyStatusHint(attempt.status, lastErrText, candidateUrl, modelId);
+          const suffix =
+            attempt.status === 404 && !isModelNotFoundError(lastErrText) && triedUrls.length > 1
+              ? `（已尝试：${triedUrls.slice(0, 4).join('；')}）`
+              : '';
+          return {
+            chosenBase,
+            chosenUrl,
+            chosenToken: currentToken,
+            errorStatus: attempt.status,
+            errorMessage: `${baseHint}${suffix}`,
+          };
+        }
         break;
-      }
-
-      lastStatus = attempt.status;
-      lastErrText = await attempt.text().catch(() => '');
-
-      // 只要不是「模型不存在/无可用渠道」404，所有路由级 404/405 都自动继续尝试下一个候选前缀
-      const shouldRetryNextPath =
-        idx < candidates.length - 1 &&
-        (attempt.status === 405 || (attempt.status === 404 && !isModelNotFoundError(lastErrText)));
-
-      if (!shouldRetryNextPath) {
-        const baseHint = buildFriendlyStatusHint(attempt.status, lastErrText, candidateUrl, modelId);
-        const suffix =
-          attempt.status === 404 && !isModelNotFoundError(lastErrText) && triedUrls.length > 1
-            ? `（已尝试：${triedUrls.slice(0, 4).join('；')}）`
-            : '';
-        res.status(attempt.status).json({ error: `${baseHint}${suffix}` });
-        return;
       }
     }
 
-    if (!upstream) {
-      const baseHint = buildFriendlyStatusHint(lastStatus || 404, lastErrText, chosenUrl, modelId);
-      const suffix =
-        (lastStatus || 404) === 404 && triedUrls.length > 1
-          ? `（已尝试：${triedUrls.slice(0, 4).join('；')}）`
-          : '';
-      res.status(lastStatus || 404).json({ error: `${baseHint}${suffix}` });
+    const baseHint = buildFriendlyStatusHint(lastStatus || 404, lastErrText, chosenUrl, modelId);
+    const suffix =
+      (lastStatus || 404) === 404 && triedUrls.length > 1
+        ? `（已尝试：${triedUrls.slice(0, 4).join('；')}）`
+        : '';
+    return {
+      chosenBase,
+      chosenUrl,
+      chosenToken: activeTokens[0],
+      errorStatus: lastStatus || 404,
+      errorMessage: `${baseHint}${suffix}`,
+    };
+  };
+
+  const runAntiBlankNonStreamRetry = async (
+    base: string,
+    token: string
+  ): Promise<{ text: string; thought: string; usage?: NormalizedUsage } | null> => {
+    try {
+      const retryUrl = buildTargetUrl(base, false);
+      const retryRes = await safeFetchRelay(retryUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...buildProtocolHeaders(format, token, 'application/json'),
+        },
+        signal: abortController.signal,
+        body: JSON.stringify(buildPayload(false, { includeUsage: false, useCacheControl: false })),
+      });
+      if (!retryRes.ok) return null;
+      const rawText = await retryRes.text().catch(() => '');
+      const parsed = parseNonStreamResult(rawText, (retryRes.headers.get('content-type') || '').toLowerCase());
+      if (!parsed.ok || !parsed.text.trim()) return null;
+      return { text: parsed.text, thought: parsed.thought, usage: parsed.usage };
+    } catch {
+      return null;
+    }
+  };
+
+  try {
+    const firstAttempt = await executeRelayRequest(shouldStream);
+    if (!firstAttempt.upstream) {
+      res.status(firstAttempt.errorStatus || 502).json({
+        error: firstAttempt.errorMessage || '无法连接上游接口。',
+      });
       return;
     }
 
+    const upstream = firstAttempt.upstream;
     const upstreamType = (upstream.headers.get('content-type') || '').toLowerCase();
     const isJsonResponse = upstreamType.includes('application/json');
 
     if (!shouldStream || isJsonResponse) {
       const rawText = await upstream.text().catch(() => '');
-      let data: {
-        choices?: Array<{
-          message?: { content?: unknown; reasoning_content?: string; reasoning?: string };
-        }>;
-        error?: { message?: string };
-      } = {};
-      try {
-        data = rawText ? (JSON.parse(rawText) as typeof data) : {};
-      } catch {
-        const errHint = upstreamType.includes('text/html')
-          ? '中转站返回了网页而非接口数据，请检查地址末尾是否需要加上 /v1。'
-          : '中转站返回的数据格式异常，请检查地址或模型名。';
+      let parsed = parseNonStreamResult(rawText, upstreamType);
+      let antiBlankRetried = false;
+
+      if (parsed.ok && !parsed.text.trim() && antiBlankRetry) {
+        const retried = await runAntiBlankNonStreamRetry(firstAttempt.chosenBase, firstAttempt.chosenToken);
+        if (retried) {
+          parsed = { ok: true, ...retried };
+          antiBlankRetried = true;
+        }
+      }
+
+      if (!parsed.ok) {
         if (!shouldStream) {
-          res.status(502).json({ error: errHint });
+          res.status(502).json({ error: parsed.error });
           return;
         }
         res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-        res.write(`data: ${JSON.stringify({ type: 'error', message: errHint })}\n\n`);
+        res.write(`data: ${JSON.stringify({ type: 'error', message: parsed.error })}\n\n`);
         res.end();
         return;
       }
-
-      if (data.error?.message) {
-        const errHint = `上游报错：${data.error.message.slice(0, 180)}`;
-        if (!shouldStream) {
-          res.status(502).json({ error: errHint });
-          return;
-        }
-        res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-        res.write(`data: ${JSON.stringify({ type: 'error', message: errHint })}\n\n`);
-        res.end();
-        return;
-      }
-
-      const msg = data.choices?.[0]?.message;
-      const text = extractTextContent(msg?.content);
-      const thought = msg?.reasoning_content || msg?.reasoning || '';
 
       if (!shouldStream) {
         res.json({
-          text,
-          thought,
+          text: parsed.text,
+          thought: parsed.thought,
+          usage: parsed.usage,
+          antiBlankRetried,
           durationMs: Date.now() - startedAt,
         });
         return;
       }
 
-      // 有些中转站即使传了 stream:true 仍返回整段 JSON，这里自动转换为前端 SSE 事件
       res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
       res.setHeader('Cache-Control', 'no-cache, no-transform');
       res.setHeader('Connection', 'keep-alive');
       res.setHeader('X-Accel-Buffering', 'no');
       res.flushHeaders?.();
-      if (thought) {
-        res.write(`data: ${JSON.stringify({ type: 'thought', text: thought })}\n\n`);
+      if (parsed.thought) {
+        res.write(`data: ${JSON.stringify({ type: 'thought', text: parsed.thought })}\n\n`);
       }
-      if (text) {
-        res.write(`data: ${JSON.stringify({ type: 'delta', text })}\n\n`);
+      if (parsed.text) {
+        res.write(`data: ${JSON.stringify({ type: 'delta', text: parsed.text })}\n\n`);
       }
-      res.write(`data: ${JSON.stringify({ type: 'done', durationMs: Date.now() - startedAt })}\n\n`);
+      res.write(
+        `data: ${JSON.stringify({
+          type: 'done',
+          durationMs: Date.now() - startedAt,
+          usage: parsed.usage,
+          antiBlankRetried,
+        })}\n\n`
+      );
       res.end();
       return;
     }
@@ -1008,6 +1590,98 @@ app.post('/api/custom-proxy/chat', async (req, res) => {
 
     const decoder = new TextDecoder();
     let buffer = '';
+    let hasVisibleText = false;
+    let streamUsage: NormalizedUsage | undefined;
+    let currentSseEvent = '';
+
+    const handleSseLine = (rawLine: string) => {
+      const line = rawLine.trim();
+      if (!line) {
+        currentSseEvent = '';
+        return;
+      }
+      if (line.startsWith('event:')) {
+        currentSseEvent = line.slice(6).trim();
+        return;
+      }
+      if (!line.startsWith('data:')) return;
+      const payload = line.slice(5).trim();
+      if (!payload || payload === '[DONE]') return;
+
+      try {
+        const parsed = JSON.parse(payload) as Record<string, unknown>;
+        const errObj = parsed.error as { message?: string } | undefined;
+        if (errObj?.message) {
+          res.write(
+            `data: ${JSON.stringify({ type: 'error', message: errObj.message.slice(0, 180) })}\n\n`
+          );
+          return;
+        }
+
+        if (format === 'anthropic') {
+          if (currentSseEvent === 'message_start' || parsed.type === 'message_start') {
+            const msg = parsed.message as { usage?: unknown } | undefined;
+            const u = extractAnthropicUsage(msg?.usage);
+            if (u) streamUsage = { ...streamUsage, ...u };
+            return;
+          }
+          if (currentSseEvent === 'message_delta' || parsed.type === 'message_delta') {
+            const u = extractAnthropicUsage(parsed.usage);
+            if (u) streamUsage = { ...streamUsage, ...u };
+            return;
+          }
+          const delta = parsed.delta as { type?: string; text?: string; thinking?: string } | undefined;
+          if (delta?.type === 'thinking_delta' && delta.thinking) {
+            res.write(`data: ${JSON.stringify({ type: 'thought', text: delta.thinking })}\n\n`);
+          } else if (delta?.type === 'text_delta' && delta.text) {
+            if (delta.text.trim()) hasVisibleText = true;
+            res.write(`data: ${JSON.stringify({ type: 'delta', text: delta.text })}\n\n`);
+          }
+          return;
+        }
+
+        if (format === 'gemini-native') {
+          const u = extractGeminiUsage(parsed.usageMetadata);
+          if (u) streamUsage = { ...streamUsage, ...u };
+          const cands = Array.isArray(parsed.candidates) ? parsed.candidates : [];
+          const first = cands[0] as { content?: { parts?: unknown[] } } | undefined;
+          const parts = Array.isArray(first?.content?.parts) ? first.content.parts : [];
+          for (const p of parts) {
+            if (!p || typeof p !== 'object') continue;
+            const part = p as { thought?: boolean; text?: string };
+            if (typeof part.text !== 'string' || !part.text) continue;
+            if (part.thought) {
+              res.write(`data: ${JSON.stringify({ type: 'thought', text: part.text })}\n\n`);
+            } else {
+              if (part.text.trim()) hasVisibleText = true;
+              res.write(`data: ${JSON.stringify({ type: 'delta', text: part.text })}\n\n`);
+            }
+          }
+          return;
+        }
+
+        // OpenAI compatible
+        const u = extractOpenAiUsage(parsed.usage);
+        if (u) streamUsage = { ...streamUsage, ...u };
+        const choices = Array.isArray(parsed.choices) ? parsed.choices : [];
+        const d = (
+          choices[0] as {
+            delta?: { content?: unknown; reasoning_content?: string; reasoning?: string };
+          } | undefined
+        )?.delta;
+        const thoughtChunk = d?.reasoning_content || d?.reasoning;
+        if (thoughtChunk) {
+          res.write(`data: ${JSON.stringify({ type: 'thought', text: thoughtChunk })}\n\n`);
+        }
+        const textChunk = extractTextContent(d?.content);
+        if (textChunk) {
+          if (textChunk.trim()) hasVisibleText = true;
+          res.write(`data: ${JSON.stringify({ type: 'delta', text: textChunk })}\n\n`);
+        }
+      } catch {
+        // 忽略非 JSON 心跳行
+      }
+    };
 
     while (true) {
       const { value, done } = await reader.read();
@@ -1015,40 +1689,43 @@ app.post('/api/custom-proxy/chat', async (req, res) => {
       buffer += decoder.decode(value, { stream: true });
       const lines = buffer.split('\n');
       buffer = lines.pop() || '';
-
       for (const rawLine of lines) {
-        const line = rawLine.trim();
-        if (!line.startsWith('data:')) continue;
-        const payload = line.slice(5).trim();
-        if (!payload || payload === '[DONE]') continue;
-        try {
-          const parsed = JSON.parse(payload) as {
-            choices?: Array<{
-              delta?: { content?: unknown; reasoning_content?: string; reasoning?: string };
-            }>;
-            error?: { message?: string };
-          };
-          if (parsed.error?.message) {
-            res.write(`data: ${JSON.stringify({ type: 'error', message: parsed.error.message.slice(0, 180) })}\n\n`);
-            continue;
-          }
-          const d = parsed.choices?.[0]?.delta;
-          const thoughtChunk = d?.reasoning_content || d?.reasoning;
-          if (thoughtChunk) {
-            res.write(`data: ${JSON.stringify({ type: 'thought', text: thoughtChunk })}\n\n`);
-          }
-          const textChunk = extractTextContent(d?.content);
-          if (textChunk) {
-            res.write(`data: ${JSON.stringify({ type: 'delta', text: textChunk })}\n\n`);
-          }
-        } catch {
-          // 忽略非 JSON 心跳行
+        handleSseLine(rawLine);
+      }
+    }
+    // 冲刷末尾可能缺少换行符的最后一帧 SSE 数据
+    if (buffer.trim()) {
+      handleSseLine(buffer);
+    }
+
+    // 防空回：流式正常结束但未收到任何正文时，自动回退为非流式重试一次
+    let antiBlankRetried = false;
+    if (!hasVisibleText && antiBlankRetry && !res.writableEnded) {
+      const retried = await runAntiBlankNonStreamRetry(
+        firstAttempt.chosenBase,
+        firstAttempt.chosenToken
+      );
+      if (retried) {
+        antiBlankRetried = true;
+        if (retried.thought) {
+          res.write(`data: ${JSON.stringify({ type: 'thought', text: retried.thought })}\n\n`);
         }
+        res.write(`data: ${JSON.stringify({ type: 'delta', text: retried.text })}\n\n`);
+        if (retried.usage) streamUsage = retried.usage;
       }
     }
 
-    res.write(`data: ${JSON.stringify({ type: 'done', durationMs: Date.now() - startedAt })}\n\n`);
-    res.end();
+    if (!res.writableEnded) {
+      res.write(
+        `data: ${JSON.stringify({
+          type: 'done',
+          durationMs: Date.now() - startedAt,
+          usage: streamUsage,
+          antiBlankRetried,
+        })}\n\n`
+      );
+      res.end();
+    }
   } catch (err) {
     const message = formatRelayNetworkError(err);
     if (!res.headersSent) {

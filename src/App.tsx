@@ -10,6 +10,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
+import { AvatarFrameProvider, FramedAvatar } from './components/AvatarFrameContext';
 import { BrandEmblem } from './components/BrandEmblem';
 import { CharacterEditorView } from './components/CharacterEditorView';
 import { ChatView } from './components/ChatView';
@@ -554,6 +555,7 @@ export default function App() {
       (r) => !r.groupId || enabledGroupIds.has(r.groupId)
     );
     return (
+      <AvatarFrameProvider value={db.styleConfig.avatarFrameBinding}>
       <div id="nocturne_app_shell" className="min-h-screen">
         {scopedGlobalCss && <style id="nocturne-global-custom-css">{scopedGlobalCss}</style>}
         {scopedLivePreviewCss && (
@@ -686,10 +688,12 @@ export default function App() {
       />
       {livePreviewBanner}
       </div>
+      </AvatarFrameProvider>
     );
   }
 
   return (
+    <AvatarFrameProvider value={db.styleConfig.avatarFrameBinding}>
     <div
       id="nocturne_app_shell"
       className="min-h-screen flex flex-col overflow-x-clip"
@@ -1075,24 +1079,26 @@ export default function App() {
                             : 'transparent',
                       }}
                     >
-                      {rec.avatarUrl ? (
-                        <img
-                          src={rec.avatarUrl}
-                          alt={rec.characterName}
-                          referrerPolicy="no-referrer"
-                          className="nocturne-avatar-3d w-7 h-7 rounded-lg object-cover object-top shrink-0"
-                        />
-                      ) : (
-                        <span
-                          className="nocturne-avatar-3d w-7 h-7 rounded-lg flex items-center justify-center text-[11px] font-display shrink-0"
-                          style={{
-                            backgroundColor: 'var(--bg-elevated)',
-                            color: 'var(--brass)',
-                          }}
-                        >
-                          {rec.characterName.slice(0, 1)}
-                        </span>
-                      )}
+                      <FramedAvatar target="char">
+                        {rec.avatarUrl ? (
+                          <img
+                            src={rec.avatarUrl}
+                            alt={rec.characterName}
+                            referrerPolicy="no-referrer"
+                            className="nocturne-avatar-3d w-7 h-7 rounded-lg object-cover object-top shrink-0"
+                          />
+                        ) : (
+                          <span
+                            className="nocturne-avatar-3d w-7 h-7 rounded-lg flex items-center justify-center text-[11px] font-display shrink-0"
+                            style={{
+                              backgroundColor: 'var(--bg-elevated)',
+                              color: 'var(--brass)',
+                            }}
+                          >
+                            {rec.characterName.slice(0, 1)}
+                          </span>
+                        )}
+                      </FramedAvatar>
                       <div className="min-w-0 flex-1">
                         <p
                           className="text-xs font-medium truncate leading-tight"
@@ -1138,26 +1144,28 @@ export default function App() {
               }}
               title="点击进入用户档案与 User 面具设定"
             >
-              {db.profile.avatarUrl ? (
-                <img
-                  src={db.profile.avatarUrl}
-                  alt={userName}
-                  referrerPolicy="no-referrer"
-                  className="nocturne-avatar-3d w-9 h-9 rounded-full object-cover shrink-0"
-                  style={{ borderColor: 'var(--accent)' }}
-                />
-              ) : (
-                <span
-                  className="nocturne-avatar-3d w-9 h-9 rounded-full flex items-center justify-center text-sm font-display font-semibold shrink-0"
-                  style={{
-                    borderColor: 'var(--accent)',
-                    backgroundColor: 'var(--bg-elevated)',
-                    color: 'var(--brass)',
-                  }}
-                >
-                  {userName.slice(0, 1)}
-                </span>
-              )}
+              <FramedAvatar target="user">
+                {db.profile.avatarUrl ? (
+                  <img
+                    src={db.profile.avatarUrl}
+                    alt={userName}
+                    referrerPolicy="no-referrer"
+                    className="nocturne-avatar-3d w-9 h-9 rounded-full object-cover shrink-0"
+                    style={{ borderColor: 'var(--accent)' }}
+                  />
+                ) : (
+                  <span
+                    className="nocturne-avatar-3d w-9 h-9 rounded-full flex items-center justify-center text-sm font-display font-semibold shrink-0"
+                    style={{
+                      borderColor: 'var(--accent)',
+                      backgroundColor: 'var(--bg-elevated)',
+                      color: 'var(--brass)',
+                    }}
+                  >
+                    {userName.slice(0, 1)}
+                  </span>
+                )}
+              </FramedAvatar>
               <div className="min-w-0 flex-1 text-left">
                 <p
                   className="text-xs font-medium truncate leading-tight"
@@ -1239,5 +1247,6 @@ export default function App() {
       </main>
       {livePreviewBanner}
     </div>
+    </AvatarFrameProvider>
   );
 }

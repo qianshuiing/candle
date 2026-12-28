@@ -3,16 +3,23 @@ import {
   Code2,
   Copy,
   ExternalLink,
+  Frame,
   Image as ImageIcon,
   Link2,
   Plus,
   Sparkles,
   Trash2,
+  Unlink,
   Upload,
   Wallpaper,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { GlobalStyleConfig, ImageBedItem, ImageBedTag } from '../types/nocturne';
+import type {
+  AvatarFrameBinding,
+  GlobalStyleConfig,
+  ImageBedItem,
+  ImageBedTag,
+} from '../types/nocturne';
 import { CHRISTMAS_ASSETS } from '../utils/christmasTheme';
 import { HALLOWEEN_ASSETS } from '../utils/halloweenTheme';
 import { OCEAN_ASSETS } from '../utils/oceanTheme';
@@ -20,12 +27,16 @@ import { formatBytes, generateId } from '../utils/storage';
 
 interface ImageBedPanelProps {
   externalItems: ImageBedItem[];
+  avatarFrameBinding?: AvatarFrameBinding;
+  userAvatarUrl?: string;
+  sampleCharAvatarUrl?: string;
   onChangeExternalItems: (next: ImageBedItem[]) => void;
+  onUpdateAvatarFrame: (next: AvatarFrameBinding | undefined) => void;
   onApplyBackground: (patch: Partial<GlobalStyleConfig>) => void;
   onGoToTheme?: () => void;
 }
 
-type BedSubTab = 'hosted' | 'external' | 'builtin';
+type BedSubTab = 'hosted' | 'builtin' | 'external';
 
 const TAG_OPTIONS: ImageBedTag[] = ['头像框', '输入框角饰', '卡片贴纸', '背景', '其他'];
 
@@ -38,7 +49,7 @@ interface BuiltinAssetEntry {
 }
 
 const BUILTIN_ASSETS: BuiltinAssetEntry[] = [
-  { id: 'xmas-apple', title: '绯红啃中平安果', theme: '圣诞粉雪', tag: '卡片贴纸', url: CHRISTMAS_ASSETS.bittenApple },
+  { id: 'xmas-apple', title: '绯红啃中平安果', theme: '圣诞粉雪', tag: '头像框', url: CHRISTMAS_ASSETS.bittenApple },
   { id: 'xmas-mistletoe', title: '粉结榭寄生金铃角饰', theme: '圣诞粉雪', tag: '输入框角饰', url: CHRISTMAS_ASSETS.mistletoeBellCorner },
   { id: 'xmas-cane-charm', title: '红白拐杖糖蝴蝶结挂饰', theme: '圣诞粉雪', tag: '输入框角饰', url: CHRISTMAS_ASSETS.candyCaneCharm },
   { id: 'xmas-ginger-pair', title: '手拉手姜饼人一对', theme: '圣诞粉雪', tag: '卡片贴纸', url: CHRISTMAS_ASSETS.gingerbreadPair },
@@ -47,14 +58,14 @@ const BUILTIN_ASSETS: BuiltinAssetEntry[] = [
   { id: 'xmas-chat-bg', title: '粉雪铃铛圣诞树背景', theme: '圣诞粉雪', tag: '背景', url: CHRISTMAS_ASSETS.chatBg },
   { id: 'xmas-sidebar-bg', title: '暖红水彩侧边栏背景', theme: '圣诞粉雪', tag: '背景', url: CHRISTMAS_ASSETS.sidebarBg },
   { id: 'xmas-card-bg', title: '绯红平安果卡底纹', theme: '圣诞粉雪', tag: '背景', url: CHRISTMAS_ASSETS.appleCardBg },
-  { id: 'hw-pumpkin', title: '星夜幻梦南瓜贴纸', theme: '星夜万圣', tag: '卡片贴纸', url: HALLOWEEN_ASSETS.pumpkin },
+  { id: 'hw-pumpkin', title: '星夜幻梦南瓜贴纸', theme: '星夜万圣', tag: '头像框', url: HALLOWEEN_ASSETS.pumpkin },
   { id: 'hw-cats', title: '可爱黑猫双猫挂饰', theme: '星夜万圣', tag: '卡片贴纸', url: HALLOWEEN_ASSETS.blackCats },
   { id: 'hw-butterfly', title: '蛛网蝴蝶左角饰', theme: '星夜万圣', tag: '输入框角饰', url: HALLOWEEN_ASSETS.webButterfly },
   { id: 'hw-spider', title: '吐丝小蜘蛛右角饰', theme: '星夜万圣', tag: '输入框角饰', url: HALLOWEEN_ASSETS.webSpider },
   { id: 'hw-witch-nav', title: '女巫扫帚剪影长条', theme: '星夜万圣', tag: '背景', url: HALLOWEEN_ASSETS.witchNavBar },
   { id: 'hw-sky', title: '星夜紫云星空长条', theme: '星夜万圣', tag: '背景', url: HALLOWEEN_ASSETS.starrySkyStrip },
   { id: 'hw-chat-bg', title: '古堡幽灵蝙蝠背景', theme: '星夜万圣', tag: '背景', url: HALLOWEEN_ASSETS.chatBg },
-  { id: 'oc-bubble', title: '虹彩水泡簇贴纸', theme: '碧海人鱼', tag: '卡片贴纸', url: OCEAN_ASSETS.bubble },
+  { id: 'oc-bubble', title: '虹彩水泡簇贴纸', theme: '碧海人鱼', tag: '头像框', url: OCEAN_ASSETS.bubble },
   { id: 'oc-mermaid', title: '侧躺小美人鱼饰片', theme: '碧海人鱼', tag: '头像框', url: OCEAN_ASSETS.mermaid },
   { id: 'oc-coral', title: '珊瑚海草左角饰', theme: '碧海人鱼', tag: '输入框角饰', url: OCEAN_ASSETS.coralLeft },
   { id: 'oc-shell', title: '珍珠贝壳右角饰', theme: '碧海人鱼', tag: '输入框角饰', url: OCEAN_ASSETS.shellRight },
@@ -74,7 +85,10 @@ function toAbsoluteUrl(url: string): string {
 function isSafeExternalUrl(raw: string): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
-  if ((trimmed.startsWith('/api/image-bed/files/') || trimmed.startsWith('/assets/')) && !trimmed.includes('..')) {
+  if (
+    (trimmed.startsWith('/api/image-bed/files/') || trimmed.startsWith('/assets/')) &&
+    !trimmed.includes('..')
+  ) {
     return trimmed;
   }
   try {
@@ -88,7 +102,20 @@ function isSafeExternalUrl(raw: string): string | null {
   }
 }
 
-function buildCssSnippetForAsset(url: string, tag: ImageBedTag, title: string): string {
+function sourceTypeLabel(source: 'upload' | 'external' | 'builtin'): string {
+  if (source === 'upload') return '本地托管 URL';
+  if (source === 'builtin') return '内置素材 URL';
+  return '外部直链';
+}
+
+function buildCssSnippetForAsset(
+  url: string,
+  tag: ImageBedTag,
+  title: string,
+  insetPercent = -20,
+  offsetYPercent = 0,
+  opacity = 1
+): string {
   const safeUrl = toAbsoluteUrl(url).replace(/["'()\\\r\n]/g, '');
   if (tag === '输入框角饰') {
     return `/* 输入框角饰：${title}（手机与桌面等比自适应） */
@@ -134,28 +161,28 @@ function buildCssSnippetForAsset(url: string, tag: ImageBedTag, title: string): 
   object-fit: cover;
 }`;
   }
-  return `/* 响应式图片头像框：${title}（等比贴合头像，手机端清晰不裁切） */
-.nocturne-avatar-3d,
-.nocturne-chat-avatar,
-.nocturne-message-avatar {
-  position: relative;
-  overflow: visible !important;
-}
-.nocturne-avatar-3d::after,
-.nocturne-chat-avatar::after,
-.nocturne-message-avatar::after {
-  content: "";
-  position: absolute;
-  inset: -20%;
-  background: url("${safeUrl}") center / contain no-repeat;
-  pointer-events: none;
-  z-index: 5;
+  const sizePct = 100 - insetPercent * 2;
+  return `/* 真实叠加层头像框：${title}（绑定 URL：${safeUrl}） */
+.nocturne-avatar-frame-overlay {
+  content: url("${safeUrl}");
+  top: ${insetPercent + offsetYPercent}% !important;
+  right: ${insetPercent}% !important;
+  bottom: ${insetPercent - offsetYPercent}% !important;
+  left: ${insetPercent}% !important;
+  width: ${sizePct}% !important;
+  height: ${sizePct}% !important;
+  opacity: ${opacity} !important;
+  object-fit: contain !important;
 }`;
 }
 
 export function ImageBedPanel({
   externalItems,
+  avatarFrameBinding,
+  userAvatarUrl,
+  sampleCharAvatarUrl,
   onChangeExternalItems,
+  onUpdateAvatarFrame,
   onApplyBackground,
   onGoToTheme,
 }: ImageBedPanelProps) {
@@ -165,14 +192,17 @@ export function ImageBedPanel({
   const [uploading, setUploading] = useState(false);
   const [uploadTitle, setUploadTitle] = useState('');
   const [uploadTag, setUploadTag] = useState<ImageBedTag>('头像框');
+  const [autoBindOnUpload, setAutoBindOnUpload] = useState(true);
 
   const [extTitle, setExtTitle] = useState('');
   const [extUrl, setExtUrl] = useState('');
   const [extTag, setExtTag] = useState<ImageBedTag>('头像框');
+  const [autoBindOnExternal, setAutoBindOnExternal] = useState(true);
 
   const [builtinFilter, setBuiltinFilter] = useState<'全部' | '圣诞粉雪' | '星夜万圣' | '碧海人鱼'>('全部');
   const [notice, setNotice] = useState('');
   const [copiedKey, setCopiedKey] = useState('');
+  const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const showNotice = useCallback((msg: string) => {
@@ -197,22 +227,53 @@ export function ImageBedPanel({
     void fetchHosted();
   }, [fetchHosted]);
 
+  const bindFrameUrl = useCallback(
+    (
+      url: string,
+      title: string,
+      sourceType: 'upload' | 'external' | 'builtin',
+      silent = false
+    ) => {
+      onUpdateAvatarFrame({
+        enabled: true,
+        url,
+        title: title.trim() || '自定义头像框',
+        sourceType,
+        insetPercent: avatarFrameBinding?.insetPercent ?? -20,
+        offsetYPercent: avatarFrameBinding?.offsetYPercent ?? 0,
+        opacity: avatarFrameBinding?.opacity ?? 1,
+        applyToUser: avatarFrameBinding?.applyToUser ?? true,
+        applyToChar: avatarFrameBinding?.applyToChar ?? true,
+        updatedAt: new Date().toISOString(),
+      });
+      if (!silent) {
+        showNotice(`已自动生成并绑定头像框 URL：「${title}」，侧边栏与聊天头像已实时生效！`);
+      }
+    },
+    [avatarFrameBinding, onUpdateAvatarFrame, showNotice]
+  );
+
+  const updateBindingField = (patch: Partial<AvatarFrameBinding>) => {
+    if (!avatarFrameBinding) return;
+    onUpdateAvatarFrame({
+      ...avatarFrameBinding,
+      ...patch,
+      updatedAt: new Date().toISOString(),
+    });
+  };
+
   const copyText = async (text: string, key: string, label: string) => {
     try {
       await navigator.clipboard.writeText(text);
       setCopiedKey(key);
-      showNotice(`已复制${label}，可前往「设置 → 主题 → 全局 CSS」粘贴生效。`);
+      showNotice(`已复制${label}。`);
       window.setTimeout(() => setCopiedKey((prev) => (prev === key ? '' : prev)), 1800);
     } catch {
       showNotice('浏览器暂未授予剪贴板权限，请手动选中复制。');
     }
   };
 
-  const handleUploadFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-
+  const processUploadFile = async (file: File) => {
     const allowedTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
     if (!allowedTypes.has(file.type)) {
       showNotice('仅支持上传 PNG、JPG、WebP 或 GIF 图片（不支持 SVG）。');
@@ -232,12 +293,13 @@ export function ImageBedPanel({
         reader.readAsDataURL(file);
       });
 
+      const resolvedTitle = uploadTitle.trim() || file.name.replace(/\.[^.]+$/, '');
       const resp = await fetch('/api/image-bed/upload', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           dataUrl,
-          title: uploadTitle.trim() || file.name.replace(/\.[^.]+$/, ''),
+          title: resolvedTitle,
           tag: uploadTag,
         }),
       });
@@ -248,12 +310,32 @@ export function ImageBedPanel({
       }
       setHostedItems((prev) => [json.item!, ...prev]);
       setUploadTitle('');
-      showNotice(`「${json.item.title}」已上传至本地图床，已生成稳定引用 URL。`);
+      if (uploadTag === '头像框' && autoBindOnUpload) {
+        bindFrameUrl(json.item.url, json.item.title, 'upload', true);
+        showNotice(`「${json.item.title}」已上传托管并自动绑定为全站头像框 URL！`);
+      } else {
+        showNotice(`「${json.item.title}」已上传至本地图床，已生成稳定引用 URL。`);
+      }
     } catch {
       showNotice('上传失败，请检查网络连接或图片格式。');
     } finally {
       setUploading(false);
     }
+  };
+
+  const handleUploadChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    await processUploadFile(file);
+  };
+
+  const handleDropFile = async (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDragging(false);
+    const file = e.dataTransfer.files?.[0];
+    if (!file) return;
+    await processUploadFile(file);
   };
 
   const handleDeleteHosted = async (item: ImageBedItem) => {
@@ -266,7 +348,12 @@ export function ImageBedPanel({
         return;
       }
       setHostedItems((prev) => prev.filter((i) => i.id !== item.id));
-      showNotice(`已从图床移除「${item.title}」。`);
+      if (avatarFrameBinding?.url === item.url) {
+        onUpdateAvatarFrame(undefined);
+        showNotice(`已移除「${item.title}」并解除头像框 URL 绑定。`);
+      } else {
+        showNotice(`已从图床移除「${item.title}」。`);
+      }
     } catch {
       showNotice('删除失败，请稍后重试。');
     }
@@ -278,9 +365,10 @@ export function ImageBedPanel({
       showNotice('请输入有效的 http:// 或 https:// 图片链接（不支持其他协议）。');
       return;
     }
+    const resolvedTitle = extTitle.trim() || '外链美化头像框';
     const newItem: ImageBedItem = {
       id: generateId('ib'),
-      title: extTitle.trim() || '外链美化图片',
+      title: resolvedTitle,
       url: safeUrl,
       tag: extTag,
       source: 'external',
@@ -289,7 +377,12 @@ export function ImageBedPanel({
     onChangeExternalItems([newItem, ...externalItems]);
     setExtTitle('');
     setExtUrl('');
-    showNotice(`已收藏外链图片「${newItem.title}」。`);
+    if (extTag === '头像框' && autoBindOnExternal) {
+      bindFrameUrl(newItem.url, newItem.title, 'external', true);
+      showNotice(`已引入外链「${newItem.title}」并自动绑定为全站头像框 URL！`);
+    } else {
+      showNotice(`已引入外链图片「${newItem.title}」。`);
+    }
   };
 
   const filteredBuiltin = useMemo(
@@ -300,18 +393,89 @@ export function ImageBedPanel({
     [builtinFilter]
   );
 
+  const previewAvatarSrc = sampleCharAvatarUrl || userAvatarUrl || '';
+  const activeUrl = avatarFrameBinding?.enabled ? avatarFrameBinding.url : '';
+
+  const renderLivePreviewAvatar = (sizePx: number, shape: 'rounded-full' | 'rounded-xl', label: string) => {
+    const b = avatarFrameBinding;
+    return (
+      <div className="flex flex-col items-center gap-1.5">
+        <div
+          className="relative inline-flex items-center justify-center overflow-visible"
+          style={{ width: sizePx, height: sizePx }}
+        >
+          {previewAvatarSrc ? (
+            <img
+              src={previewAvatarSrc}
+              alt=""
+              referrerPolicy="no-referrer"
+              className={`w-full h-full object-cover object-top border ${shape}`}
+              style={{ borderColor: 'var(--border-brass)' }}
+            />
+          ) : (
+            <div
+              className={`w-full h-full flex items-center justify-center font-display text-xs border ${shape}`}
+              style={{
+                borderColor: 'var(--border-brass)',
+                backgroundColor: 'var(--bg-elevated)',
+                color: 'var(--brass)',
+              }}
+            >
+              夜
+            </div>
+          )}
+          {b?.enabled && b.url && (
+            <img
+              src={b.url}
+              alt=""
+              aria-hidden="true"
+              referrerPolicy="no-referrer"
+              className="pointer-events-none select-none max-w-none"
+              style={{
+                position: 'absolute',
+                top: `${b.insetPercent + b.offsetYPercent}%`,
+                right: `${b.insetPercent}%`,
+                bottom: `${b.insetPercent - b.offsetYPercent}%`,
+                left: `${b.insetPercent}%`,
+                width: `${100 - b.insetPercent * 2}%`,
+                height: `${100 - b.insetPercent * 2}%`,
+                objectFit: 'contain',
+                opacity: b.opacity,
+              }}
+            />
+          )}
+        </div>
+        <span className="text-[10px]" style={{ color: 'var(--fg-muted)' }}>
+          {label}
+        </span>
+      </div>
+    );
+  };
+
   const renderAssetCard = (
-    item: { id: string; title: string; url: string; tag: ImageBedTag; meta?: string },
+    item: {
+      id: string;
+      title: string;
+      url: string;
+      tag: ImageBedTag;
+      sourceType: 'upload' | 'external' | 'builtin';
+      meta?: string;
+    },
     onDelete?: () => void
   ) => {
     const absUrl = toAbsoluteUrl(item.url);
     const urlKey = `url-${item.id}`;
     const cssKey = `css-${item.id}`;
+    const isBound = activeUrl === item.url;
     return (
       <div
         key={item.id}
-        className="nocturne-card rounded-xl p-3 flex flex-col gap-2.5 border"
-        style={{ borderColor: 'var(--border-brass)', backgroundColor: 'var(--bg-elevated)' }}
+        className="nocturne-card rounded-xl p-3 flex flex-col gap-2.5 border transition-shadow"
+        style={{
+          borderColor: isBound ? 'var(--accent)' : 'var(--border-brass)',
+          backgroundColor: 'var(--bg-elevated)',
+          boxShadow: isBound ? '0 0 0 2px var(--brass-glow)' : undefined,
+        }}
       >
         <div
           className="relative w-full aspect-[4/3] rounded-lg overflow-hidden border flex items-center justify-center p-2"
@@ -340,6 +504,15 @@ export function ImageBedPanel({
           >
             {item.tag}
           </span>
+          {isBound && (
+            <span
+              className="absolute top-1.5 right-1.5 inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10px] font-medium"
+              style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
+            >
+              <Check size={10} />
+              <span>已绑定</span>
+            </span>
+          )}
         </div>
 
         <div className="min-w-0">
@@ -361,11 +534,35 @@ export function ImageBedPanel({
           </div>
           <p className="text-[10px] font-mono-code truncate mt-0.5" style={{ color: 'var(--fg-muted)' }} title={absUrl}>
             {item.meta ? `${item.meta} · ` : ''}
-            {item.url}
+            {sourceTypeLabel(item.sourceType)}
           </p>
         </div>
 
-        <div className="grid grid-cols-2 gap-1.5 mt-auto">
+        {/* 一键绑定 / 解除头像框 URL */}
+        <button
+          type="button"
+          onClick={() => {
+            if (isBound) {
+              updateBindingField({ enabled: false });
+              showNotice(`已解除「${item.title}」的头像框绑定。`);
+            } else {
+              bindFrameUrl(item.url, item.title, item.sourceType);
+            }
+          }}
+          className={`${
+            isBound ? 'nocturne-btn border' : 'nocturne-btn-primary'
+          } inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-[11px] font-medium rounded-lg cursor-pointer`}
+          style={
+            isBound
+              ? { borderColor: 'var(--border-brass)', color: 'var(--fg-primary)' }
+              : undefined
+          }
+        >
+          {isBound ? <Unlink size={12} /> : <Frame size={12} />}
+          <span>{isBound ? '解除头像框绑定' : '绑定为头像框'}</span>
+        </button>
+
+        <div className="grid grid-cols-2 gap-1.5">
           <button
             type="button"
             onClick={() => void copyText(absUrl, urlKey, '图片 URL')}
@@ -378,7 +575,18 @@ export function ImageBedPanel({
           <button
             type="button"
             onClick={() =>
-              void copyText(buildCssSnippetForAsset(item.url, item.tag, item.title), cssKey, `${item.tag} CSS`)
+              void copyText(
+                buildCssSnippetForAsset(
+                  item.url,
+                  item.tag,
+                  item.title,
+                  avatarFrameBinding?.insetPercent ?? -20,
+                  avatarFrameBinding?.offsetYPercent ?? 0,
+                  avatarFrameBinding?.opacity ?? 1
+                ),
+                cssKey,
+                `${item.tag} CSS`
+              )
             }
             className="nocturne-btn inline-flex items-center justify-center gap-1 px-2 py-1.5 text-[11px] rounded-lg border cursor-pointer"
             style={{ borderColor: 'var(--border-brass)', color: 'var(--fg-primary)' }}
@@ -395,7 +603,8 @@ export function ImageBedPanel({
               onApplyBackground({ bgImageUrl: item.url });
               showNotice(`已将「${item.title}」设为聊天室背景。`);
             }}
-            className="nocturne-btn-primary inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-[11px] font-medium rounded-lg cursor-pointer"
+            className="nocturne-btn inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-[11px] rounded-lg border cursor-pointer"
+            style={{ borderColor: 'var(--border-brass)', color: 'var(--fg-secondary)' }}
           >
             <Wallpaper size={12} />
             <span>设为聊天背景</span>
@@ -407,33 +616,199 @@ export function ImageBedPanel({
 
   return (
     <div className="flex flex-col gap-5">
-      {/* 顶部说明与快捷跳转 */}
+      {/* 顶部：当前头像框 URL 来源绑定 & 实时多尺寸预览 */}
       <div
-        className="nocturne-panel rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
-        style={{ borderColor: 'var(--border-brass)' }}
+        className="nocturne-panel rounded-2xl p-4 sm:p-5 flex flex-col gap-4 border"
+        style={{ borderColor: avatarFrameBinding?.enabled ? 'var(--accent)' : 'var(--border-brass)' }}
       >
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <Sparkles size={15} style={{ color: 'var(--brass)' }} />
-            <h2 className="font-display text-sm sm:text-base font-semibold" style={{ color: 'var(--fg-primary)' }}>
-              美化图床 · 稳定 URL 资源库
-            </h2>
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <Sparkles size={15} style={{ color: 'var(--brass)' }} />
+              <h2 className="font-display text-sm sm:text-base font-semibold" style={{ color: 'var(--fg-primary)' }}>
+                当前头像框 URL 来源绑定
+              </h2>
+              {avatarFrameBinding?.enabled ? (
+                <span
+                  className="px-2 py-0.5 rounded-full text-[10px] font-medium"
+                  style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
+                >
+                  已实时生效
+                </span>
+              ) : (
+                <span
+                  className="px-2 py-0.5 rounded-full text-[10px] border"
+                  style={{ borderColor: 'var(--border-brass)', color: 'var(--fg-muted)' }}
+                >
+                  未绑定
+                </span>
+              )}
+            </div>
+            <p className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--fg-secondary)' }}>
+              上传透明底 PNG/WebP/GIF 或粘贴外链后，系统自动生成稳定 URL 并绑定至全站头像（聊天顶栏、消息头像、侧边栏头像均同步生效）。
+            </p>
           </div>
-          <p className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--fg-secondary)' }}>
-            在这里上传透明底头像框/角饰/贴纸、收藏外部图链，或直接取用内置三套主题的精美插画 URL。一键复制 URL 或自适应 CSS 代码即可用于全站与手机端美化。
-          </p>
+          {onGoToTheme && (
+            <button
+              type="button"
+              onClick={onGoToTheme}
+              className="nocturne-btn inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border cursor-pointer shrink-0"
+              style={{ borderColor: 'var(--border-brass)', color: 'var(--fg-primary)' }}
+            >
+              <ExternalLink size={12} />
+              <span>主题 CSS</span>
+            </button>
+          )}
         </div>
-        {onGoToTheme && (
-          <button
-            type="button"
-            onClick={onGoToTheme}
-            className="nocturne-btn inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs rounded-lg border cursor-pointer shrink-0"
-            style={{ borderColor: 'var(--border-brass)', color: 'var(--fg-primary)' }}
+
+        {/* 多尺寸实时预览 + 微调 */}
+        <div className="grid grid-cols-1 md:grid-cols-[auto_1fr] gap-4 items-center pt-1">
+          <div
+            className="flex items-end justify-around gap-5 px-5 py-5 rounded-xl border"
+            style={{
+              borderColor: 'var(--border-brass)',
+              backgroundColor: 'var(--bg-surface)',
+            }}
           >
-            <ExternalLink size={13} />
-            <span>前往主题编辑 CSS</span>
-          </button>
-        )}
+            {renderLivePreviewAvatar(28, 'rounded-full', '消息 28px')}
+            {renderLivePreviewAvatar(42, 'rounded-full', '顶栏 42px')}
+            {renderLivePreviewAvatar(56, 'rounded-xl', '卡片 56px')}
+          </div>
+
+          {avatarFrameBinding ? (
+            <div className="flex flex-col gap-3 min-w-0">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-medium truncate" style={{ color: 'var(--fg-primary)' }}>
+                    {avatarFrameBinding.title}
+                    <span
+                      className="ml-2 text-[10px] font-normal px-1.5 py-0.5 rounded border"
+                      style={{ borderColor: 'var(--border-brass)', color: 'var(--brass)' }}
+                    >
+                      {sourceTypeLabel(avatarFrameBinding.sourceType)}
+                    </span>
+                  </p>
+                  <p
+                    className="text-[10px] font-mono-code truncate mt-0.5"
+                    style={{ color: 'var(--fg-muted)' }}
+                    title={toAbsoluteUrl(avatarFrameBinding.url)}
+                  >
+                    {toAbsoluteUrl(avatarFrameBinding.url)}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void copyText(
+                        toAbsoluteUrl(avatarFrameBinding.url),
+                        'bound-url',
+                        '绑定 URL'
+                      )
+                    }
+                    className="nocturne-btn inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] rounded-lg border cursor-pointer"
+                    style={{ borderColor: 'var(--border-brass)', color: 'var(--fg-primary)' }}
+                  >
+                    {copiedKey === 'bound-url' ? <Check size={11} /> : <Copy size={11} />}
+                    <span>复制 URL</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUpdateAvatarFrame(undefined);
+                      showNotice('已解除头像框 URL 绑定。');
+                    }}
+                    className="nocturne-btn inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] rounded-lg border cursor-pointer"
+                    style={{ borderColor: 'var(--border-brass)', color: 'var(--danger, #c44558)' }}
+                  >
+                    <Unlink size={11} />
+                    <span>解绑</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-[11px]">
+                <label className="flex flex-col gap-1" style={{ color: 'var(--fg-secondary)' }}>
+                  <span className="flex justify-between">
+                    <span>外扩大小</span>
+                    <span className="font-mono-code">{Math.abs(avatarFrameBinding.insetPercent)}%</span>
+                  </span>
+                  <input
+                    type="range"
+                    min={-40}
+                    max={0}
+                    step={2}
+                    value={avatarFrameBinding.insetPercent}
+                    onChange={(e) => updateBindingField({ insetPercent: Number(e.target.value) })}
+                    className="w-full accent-[var(--accent)]"
+                  />
+                </label>
+                <label className="flex flex-col gap-1" style={{ color: 'var(--fg-secondary)' }}>
+                  <span className="flex justify-between">
+                    <span>上下微调</span>
+                    <span className="font-mono-code">{avatarFrameBinding.offsetYPercent}%</span>
+                  </span>
+                  <input
+                    type="range"
+                    min={-20}
+                    max={20}
+                    step={1}
+                    value={avatarFrameBinding.offsetYPercent}
+                    onChange={(e) => updateBindingField({ offsetYPercent: Number(e.target.value) })}
+                    className="w-full accent-[var(--accent)]"
+                  />
+                </label>
+                <label className="flex flex-col gap-1" style={{ color: 'var(--fg-secondary)' }}>
+                  <span className="flex justify-between">
+                    <span>透明度</span>
+                    <span className="font-mono-code">{Math.round(avatarFrameBinding.opacity * 100)}%</span>
+                  </span>
+                  <input
+                    type="range"
+                    min={0.3}
+                    max={1}
+                    step={0.05}
+                    value={avatarFrameBinding.opacity}
+                    onChange={(e) => updateBindingField({ opacity: Number(e.target.value) })}
+                    className="w-full accent-[var(--accent)]"
+                  />
+                </label>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 text-xs">
+                <label className="inline-flex items-center gap-1.5 cursor-pointer" style={{ color: 'var(--fg-secondary)' }}>
+                  <input
+                    type="checkbox"
+                    checked={avatarFrameBinding.enabled}
+                    onChange={(e) => updateBindingField({ enabled: e.target.checked })}
+                  />
+                  <span>启用绑定</span>
+                </label>
+                <label className="inline-flex items-center gap-1.5 cursor-pointer" style={{ color: 'var(--fg-secondary)' }}>
+                  <input
+                    type="checkbox"
+                    checked={avatarFrameBinding.applyToChar}
+                    onChange={(e) => updateBindingField({ applyToChar: e.target.checked })}
+                  />
+                  <span>应用到角色头像</span>
+                </label>
+                <label className="inline-flex items-center gap-1.5 cursor-pointer" style={{ color: 'var(--fg-secondary)' }}>
+                  <input
+                    type="checkbox"
+                    checked={avatarFrameBinding.applyToUser}
+                    onChange={(e) => updateBindingField({ applyToUser: e.target.checked })}
+                  />
+                  <span>应用到用户头像</span>
+                </label>
+              </div>
+            </div>
+          ) : (
+            <div className="text-xs leading-relaxed px-1" style={{ color: 'var(--fg-muted)' }}>
+              暂未绑定头像框。在下方「上传托管」拖入透明底头像框图片，或在「内置美化素材 / 外链引入」中点击任意卡片的
+              <strong style={{ color: 'var(--fg-primary)' }}>「绑定为头像框」</strong>，即可自动生成并启用 URL 来源绑定。
+            </div>
+          )}
+        </div>
       </div>
 
       {/* 子标签切换 */}
@@ -466,7 +841,7 @@ export function ImageBedPanel({
           }`}
         >
           <Link2 size={13} />
-          <span>外链收藏（{externalItems.length}）</span>
+          <span>引入外链（{externalItems.length}）</span>
         </button>
       </div>
 
@@ -490,12 +865,21 @@ export function ImageBedPanel({
         </div>
       )}
 
-      {/* 1. 上传托管 */}
+      {/* 1. 上传托管（支持拖拽 + 自动绑定） */}
       {subTab === 'hosted' && (
         <div className="flex flex-col gap-4">
           <div
-            className="nocturne-panel rounded-xl p-4 sm:p-5 flex flex-col gap-3"
-            style={{ borderColor: 'var(--border-brass)' }}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsDragging(true);
+            }}
+            onDragLeave={() => setIsDragging(false)}
+            onDrop={(e) => void handleDropFile(e)}
+            className="nocturne-panel rounded-xl p-4 sm:p-5 flex flex-col gap-3 border-2 border-dashed transition-colors"
+            style={{
+              borderColor: isDragging ? 'var(--accent)' : 'var(--border-brass)',
+              backgroundColor: isDragging ? 'var(--brass-glow)' : undefined,
+            }}
           >
             <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_auto] gap-2.5 items-end">
               <div>
@@ -542,7 +926,7 @@ export function ImageBedPanel({
                   ref={fileInputRef}
                   type="file"
                   accept="image/png,image/jpeg,image/webp,image/gif"
-                  onChange={(e) => void handleUploadFile(e)}
+                  onChange={(e) => void handleUploadChange(e)}
                   className="hidden"
                 />
                 <button
@@ -552,13 +936,26 @@ export function ImageBedPanel({
                   className="nocturne-btn-primary w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-medium rounded-lg cursor-pointer disabled:opacity-60"
                 >
                   <Upload size={13} />
-                  <span>{uploading ? '上传中...' : '选择图片上传'}</span>
+                  <span>{uploading ? '上传中...' : '选择或拖入上传'}</span>
                 </button>
               </div>
             </div>
-            <p className="text-[11px]" style={{ color: 'var(--fg-muted)' }}>
-              支持透明底 PNG / JPG / WebP / GIF（单张 ≤ 5 MB，自动生成固定引用链接，推荐上传正方形透明底头像框）。
-            </p>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <p style={{ color: 'var(--fg-muted)' }}>
+                支持 PNG / JPG / WebP / GIF（单张 ≤ 5 MB），自动生成稳定 URL。
+              </p>
+              {uploadTag === '头像框' && (
+                <label className="inline-flex items-center gap-1.5 cursor-pointer" style={{ color: 'var(--fg-secondary)' }}>
+                  <input
+                    type="checkbox"
+                    checked={autoBindOnUpload}
+                    onChange={(e) => setAutoBindOnUpload(e.target.checked)}
+                  />
+                  <span>上传后自动绑定为全站头像框</span>
+                </label>
+              )}
+            </div>
           </div>
 
           {loadingHosted ? (
@@ -569,7 +966,7 @@ export function ImageBedPanel({
             <div className="nocturne-panel rounded-xl p-8 text-center flex flex-col items-center gap-2">
               <ImageIcon size={24} style={{ color: 'var(--brass)', opacity: 0.7 }} />
               <p className="text-xs" style={{ color: 'var(--fg-secondary)' }}>
-                还没有上传过自定义美化图片，可以先上传一张透明底头像框，或切到「内置美化素材」直接使用。
+                还没有上传过自定义头像框图片，可直接拖入上方虚线框上传，或切到「内置美化素材」一键绑定。
               </p>
             </div>
           ) : (
@@ -581,6 +978,7 @@ export function ImageBedPanel({
                     title: item.title,
                     url: item.url,
                     tag: item.tag,
+                    sourceType: 'upload',
                     meta: item.sizeBytes ? formatBytes(item.sizeBytes) : undefined,
                   },
                   () => void handleDeleteHosted(item)
@@ -618,6 +1016,7 @@ export function ImageBedPanel({
                 title: item.title,
                 url: item.url,
                 tag: item.tag,
+                sourceType: 'builtin',
                 meta: item.theme,
               })
             )}
@@ -625,7 +1024,7 @@ export function ImageBedPanel({
         </div>
       )}
 
-      {/* 3. 外链收藏 */}
+      {/* 3. 引入外链 */}
       {subTab === 'external' && (
         <div className="flex flex-col gap-4">
           <div
@@ -692,14 +1091,24 @@ export function ImageBedPanel({
                 className="nocturne-btn-primary inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-medium rounded-lg cursor-pointer shrink-0"
               >
                 <Plus size={13} />
-                <span>收藏链接</span>
+                <span>引入并保存</span>
               </button>
             </div>
+            {extTag === '头像框' && (
+              <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer" style={{ color: 'var(--fg-secondary)' }}>
+                <input
+                  type="checkbox"
+                  checked={autoBindOnExternal}
+                  onChange={(e) => setAutoBindOnExternal(e.target.checked)}
+                />
+                <span>引入后自动绑定为全站头像框</span>
+              </label>
+            )}
           </div>
 
           {externalItems.length === 0 ? (
             <div className="nocturne-panel rounded-xl p-8 text-center text-xs" style={{ color: 'var(--fg-muted)' }}>
-              暂无外链收藏，可粘贴图床直链（如 `https://...png`）保存并生成 CSS。
+              暂无外链收藏，可粘贴图片直链（如 https://...png）保存并自动绑定。
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
@@ -710,9 +1119,14 @@ export function ImageBedPanel({
                     title: item.title,
                     url: item.url,
                     tag: item.tag,
-                    meta: '外链',
+                    sourceType: 'external',
                   },
-                  () => onChangeExternalItems(externalItems.filter((i) => i.id !== item.id))
+                  () => {
+                    onChangeExternalItems(externalItems.filter((i) => i.id !== item.id));
+                    if (avatarFrameBinding?.url === item.url) {
+                      onUpdateAvatarFrame(undefined);
+                    }
+                  }
                 )
               )}
             </div>

@@ -32,6 +32,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { FramedAvatar } from './AvatarFrameContext';
 import type {
   ApiEndpointProfile,
   CastMember,
@@ -717,10 +718,21 @@ export function ChatView({
     const isCustomEndpoint = activeEndpoint?.providerType === 'openai-compatible';
     const endpointPath = isCustomEndpoint ? '/api/custom-proxy/chat' : '/api/chat';
 
-    const applyContentUpdate = (mergedContent: string) => {
+    const applyContentUpdate = (
+      mergedContent: string,
+      meta?: { thoughtContent?: string; thinkingDurationMs?: number }
+    ) => {
       patchActiveBranch({
         messages: workingMessages.map((m) => {
           if (m.id !== replyId) return m;
+          const thoughtPatch = meta?.thoughtContent
+            ? {
+                thoughtContent: meta.thoughtContent,
+                ...(meta.thinkingDurationMs !== undefined
+                  ? { thinkingDurationMs: meta.thinkingDurationMs }
+                  : {}),
+              }
+            : {};
           if (mode === 'regenerate') {
             const alts = [...previousVersions, mergedContent];
             return {
@@ -729,14 +741,15 @@ export function ChatView({
               alternatives: alts,
               activeAlternativeIndex: newAltIndex,
               memorySnapshot: memoryAtGeneration,
+              ...thoughtPatch,
             };
           }
           if (mode === 'continue' && m.alternatives && m.alternatives.length > 0) {
             const idx = m.activeAlternativeIndex ?? m.alternatives.length - 1;
             const alts = m.alternatives.map((a, i) => (i === idx ? mergedContent : a));
-            return { ...m, content: mergedContent, alternatives: alts };
+            return { ...m, content: mergedContent, alternatives: alts, ...thoughtPatch };
           }
-          return { ...m, content: mergedContent, memorySnapshot: memoryAtGeneration };
+          return { ...m, content: mergedContent, memorySnapshot: memoryAtGeneration, ...thoughtPatch };
         }),
       });
     };
@@ -751,6 +764,15 @@ export function ChatView({
             ? {
                 baseUrl: sanitizeRelayBaseUrl(activeEndpoint.baseUrl),
                 authToken: sanitizeAuthToken(activeEndpoint.authToken),
+                apiFormat: activeEndpoint.apiFormat || 'auto',
+                antiBlankRetry: activeEndpoint.antiBlankRetry !== false,
+                enablePromptCache: activeEndpoint.enablePromptCache !== false,
+                ...(typeof activeEndpoint.temperature === 'number'
+                  ? { temperature: activeEndpoint.temperature }
+                  : {}),
+                ...(typeof activeEndpoint.maxTokens === 'number'
+                  ? { maxTokens: activeEndpoint.maxTokens }
+                  : {}),
                 modelId:
                   activeModelLabel.trim() ||
                   activeEndpoint.favoriteModels[0] ||
@@ -807,24 +829,49 @@ export function ChatView({
       const decoder = new TextDecoder();
       let buffer = '';
       let rawAdded = '';
+      let rawThought = '';
 
       const processSseLine = (rawLine: string) => {
         const line = rawLine.trim();
         if (!line.startsWith('data:')) return;
         const jsonStr = line.slice(5).trim();
         if (!jsonStr || jsonStr === '[DONE]') return;
-        let evt: { type?: string; text?: string; message?: string };
+        let evt: {
+          type?: string;
+          text?: string;
+          message?: string;
+          antiBlankRetried?: boolean;
+          durationMs?: number;
+        };
         try {
-          evt = JSON.parse(jsonStr) as { type?: string; text?: string; message?: string };
+          evt = JSON.parse(jsonStr) as typeof evt;
         } catch {
           return;
         }
-        if (evt.type === 'delta' && evt.text) {
+        if (evt.type === 'thought' && evt.text) {
+          rawThought += evt.text;
+        } else if (evt.type === 'thought_replace' && typeof evt.text === 'string') {
+          rawThought = evt.text;
+        } else if (evt.type === 'delta' && evt.text) {
           rawAdded += evt.text;
           const split = splitThinkTags(rawAdded);
           const merged =
             mode === 'continue' ? mergeContinuation(initialContent, split.body) : split.body;
           applyContentUpdate(merged);
+        } else if (evt.type === 'done') {
+          if (rawThought.trim()) {
+            const split = splitThinkTags(rawAdded);
+            const merged =
+              mode === 'continue' ? mergeContinuation(initialContent, split.body) : split.body;
+            applyContentUpdate(merged, {
+              thoughtContent: rawThought.trim(),
+              thinkingDurationMs:
+                typeof evt.durationMs === 'number' ? evt.durationMs : undefined,
+            });
+          }
+          if (evt.antiBlankRetried) {
+            showToast('检测到上游空回，已自动切换非流式重试成功');
+          }
         } else if (evt.type === 'error') {
           throw new Error(evt.message || '生成回复时发生错误');
         }
@@ -1448,29 +1495,31 @@ export function ChatView({
           >
             <ArrowLeft size={19} />
           </button>
-          {character.avatarUrl && !avatarFailed ? (
-            <img
-              src={character.avatarUrl}
-              alt={character.name}
-              referrerPolicy="no-referrer"
-              onError={() => setAvatarFailed(true)}
-              className={`nocturne-chat-avatar nocturne-avatar-3d w-8 h-8 sm:w-9 sm:h-9 rounded-full object-cover object-top shrink-0 ${
-                character.avatarPopout3d ? 'nocturne-avatar-cutout' : ''
-              }`}
-              style={{ borderColor: 'var(--border-strong)' }}
-            />
-          ) : (
-            <div
-              className="nocturne-chat-avatar w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center text-xs font-display border shrink-0"
-              style={{
-                borderColor: 'var(--border-strong)',
-                backgroundColor: 'var(--bg-elevated)',
-                color: 'var(--brass)',
-              }}
-            >
-              {character.name.slice(0, 1)}
-            </div>
-          )}
+          <FramedAvatar target="char">
+            {character.avatarUrl && !avatarFailed ? (
+              <img
+                src={character.avatarUrl}
+                alt={character.name}
+                referrerPolicy="no-referrer"
+                onError={() => setAvatarFailed(true)}
+                className={`nocturne-chat-avatar nocturne-avatar-3d w-8 h-8 sm:w-9 sm:h-9 rounded-full object-cover object-top shrink-0 ${
+                  character.avatarPopout3d ? 'nocturne-avatar-cutout' : ''
+                }`}
+                style={{ borderColor: 'var(--border-strong)' }}
+              />
+            ) : (
+              <div
+                className="nocturne-chat-avatar w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center text-xs font-display border shrink-0"
+                style={{
+                  borderColor: 'var(--border-strong)',
+                  backgroundColor: 'var(--bg-elevated)',
+                  color: 'var(--brass)',
+                }}
+              >
+                {character.name.slice(0, 1)}
+              </div>
+            )}
+          </FramedAvatar>
           <div className="min-w-0 flex-1">
             <h1 className="nocturne-chat-title font-display text-sm sm:text-base font-semibold truncate" style={{ color: 'var(--fg-primary)' }}>
               {character.name}
@@ -1646,29 +1695,32 @@ export function ChatView({
                   }`}
                   style={{ color: 'var(--fg-muted)' }}
                 >
-                  {!isUser &&
-                    (character.avatarUrl && !avatarFailed ? (
-                      <img
-                        src={character.avatarUrl}
-                        alt=""
-                        referrerPolicy="no-referrer"
-                        className={`nocturne-message-avatar nocturne-avatar-3d w-5 h-5 rounded-full object-cover object-top shrink-0 ${
-                          character.avatarPopout3d ? 'nocturne-avatar-cutout' : ''
-                        }`}
-                        style={{ borderColor: 'var(--border-brass)' }}
-                      />
-                    ) : (
-                      <span
-                        className="nocturne-message-avatar w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-display border shrink-0"
-                        style={{
-                          borderColor: 'var(--border-brass)',
-                          backgroundColor: 'var(--bg-elevated)',
-                          color: 'var(--brass)',
-                        }}
-                      >
-                        {character.name.slice(0, 1)}
-                      </span>
-                    ))}
+                  {!isUser && (
+                    <FramedAvatar target="char">
+                      {character.avatarUrl && !avatarFailed ? (
+                        <img
+                          src={character.avatarUrl}
+                          alt=""
+                          referrerPolicy="no-referrer"
+                          className={`nocturne-message-avatar nocturne-avatar-3d w-5 h-5 rounded-full object-cover object-top shrink-0 ${
+                            character.avatarPopout3d ? 'nocturne-avatar-cutout' : ''
+                          }`}
+                          style={{ borderColor: 'var(--border-brass)' }}
+                        />
+                      ) : (
+                        <span
+                          className="nocturne-message-avatar w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-display border shrink-0"
+                          style={{
+                            borderColor: 'var(--border-brass)',
+                            backgroundColor: 'var(--bg-elevated)',
+                            color: 'var(--brass)',
+                          }}
+                        >
+                          {character.name.slice(0, 1)}
+                        </span>
+                      )}
+                    </FramedAvatar>
+                  )}
                   <span className={!isUser ? 'font-medium' : ''} style={!isUser ? { color: 'var(--fg-secondary)' } : undefined}>
                     {isUser ? userName : character.name}
                   </span>

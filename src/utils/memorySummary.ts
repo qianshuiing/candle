@@ -50,6 +50,9 @@ async function callSummaryApi(params: {
     ? {
         baseUrl: sanitizeRelayBaseUrl(endpoint.baseUrl),
         authToken: sanitizeAuthToken(endpoint.authToken),
+        apiFormat: endpoint.apiFormat || 'auto',
+        antiBlankRetry: endpoint.antiBlankRetry !== false,
+        enablePromptCache: endpoint.enablePromptCache !== false,
         modelId: modelId.trim() || endpoint.favoriteModels[0] || endpoint.models[0] || '',
         stream: false,
         systemInstruction,

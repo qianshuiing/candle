@@ -54,6 +54,7 @@ export function sanitizeRelayBaseUrl(raw: string): string {
       .replace(/\/completions$/i, '')
       .replace(/\/responses$/i, '')
       .replace(/\/messages$/i, '')
+      .replace(/\/models\/[^/]+:(?:stream)?generatecontent$/i, '')
       .replace(/\/images\/generations$/i, '')
       .replace(/\/images\/edits$/i, '')
       .replace(/\/audio\/speech$/i, '')
@@ -68,17 +69,29 @@ export function sanitizeRelayBaseUrl(raw: string): string {
 }
 
 /**
- * 清理手机端粘贴的 API Key（去零宽字符、引号、换行、重复 Bearer 前缀）
+ * 清理手机端粘贴的单条或多条 API Key（支持换行/逗号分隔多 Key 轮询，
+ * 自动去除零宽字符、引号、重复 Bearer 前缀与空项）
  */
 export function sanitizeAuthToken(raw: string): string {
   if (!raw) return '';
-  return raw
-    .replace(/[\u200B-\u200D\uFEFF]/g, '')
-    .trim()
-    .replace(/^[‘’“”'"]+|[‘’“”'"]+$/g, '')
-    .replace(/^Bearer\s+/i, '')
-    .replace(/[\r\n\0]/g, '')
-    .trim();
+  const cleaned = raw.replace(/[\u200B-\u200D\uFEFF\0]/g, '').replace(/\r\n?/g, '\n');
+  const parts = cleaned
+    .split(/[\n,;]+/)
+    .map((part) =>
+      part
+        .trim()
+        .replace(/^[‘’“”'"]+|[‘’“”'"]+$/g, '')
+        .replace(/^Bearer\s+/i, '')
+        .trim()
+    )
+    .filter(Boolean);
+  return Array.from(new Set(parts)).join('\n');
+}
+
+export function countAuthTokens(raw: string): number {
+  const normalized = sanitizeAuthToken(raw);
+  if (!normalized) return 0;
+  return normalized.split('\n').filter(Boolean).length;
 }
 
 /**

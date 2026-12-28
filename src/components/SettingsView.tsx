@@ -187,8 +187,10 @@ export function SettingsView({
     {
       id: 'imagebed',
       title: '图床',
-      meta: `内置素材 + 外链 ${(db.imageBedItems || []).length}`,
-      desc: '上传透明底头像框/贴纸/背景生成稳定 URL，收藏外链并取用内置三套主题插画链接与自适应 CSS。',
+      meta: db.styleConfig.avatarFrameBinding?.enabled
+        ? `已绑定头像框 · 外链 ${(db.imageBedItems || []).length}`
+        : `内置素材 + 外链 ${(db.imageBedItems || []).length}`,
+      desc: '轻量级图床管理器：上传或引入透明底头像框图片，自动生成稳定 URL 来源绑定并实时应用到全站头像。',
       icon: <ImageIcon size={18} />,
     },
     {
@@ -395,13 +397,17 @@ export function SettingsView({
         />
       )}
 
-      {/* 子面板：图床（上传托管 + 内置美化素材 + 外链收藏） */}
+      {/* 子面板：图床（上传托管 + 头像框 URL 自动绑定 + 内置素材 + 外链收藏） */}
       {tab === 'imagebed' && (
         <ImageBedPanel
           externalItems={db.imageBedItems || []}
+          avatarFrameBinding={db.styleConfig.avatarFrameBinding}
+          userAvatarUrl={db.profile.avatarUrl}
+          sampleCharAvatarUrl={db.characters[0]?.avatarUrl}
           onChangeExternalItems={(next) =>
             onUpdateDb((prev) => ({ ...prev, imageBedItems: next }))
           }
+          onUpdateAvatarFrame={(next) => updateStyle({ avatarFrameBinding: next })}
           onApplyBackground={updateStyle}
           onGoToTheme={() => onChangeTab('styles')}
         />

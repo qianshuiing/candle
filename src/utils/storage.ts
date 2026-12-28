@@ -213,9 +213,25 @@ function mergeWithDefaults(
       : fallback.apiEndpoints;
 
   const hasBuiltin = apiEndpoints.some((e) => e.providerType === 'builtin-gemini');
-  const normalizedEndpoints = hasBuiltin
+  const rawEndpoints = hasBuiltin
     ? apiEndpoints
     : [...fallback.apiEndpoints, ...apiEndpoints];
+  const validFormats = new Set(['auto', 'openai', 'anthropic', 'gemini-native']);
+  const normalizedEndpoints = rawEndpoints.map((ep) => ({
+    ...ep,
+    apiFormat:
+      ep.apiFormat && validFormats.has(ep.apiFormat) ? ep.apiFormat : ('auto' as const),
+    antiBlankRetry: ep.antiBlankRetry !== false,
+    enablePromptCache: ep.enablePromptCache !== false,
+    temperature:
+      typeof ep.temperature === 'number' && Number.isFinite(ep.temperature)
+        ? Math.min(2, Math.max(0, ep.temperature))
+        : undefined,
+    maxTokens:
+      typeof ep.maxTokens === 'number' && Number.isFinite(ep.maxTokens) && ep.maxTokens > 0
+        ? Math.min(32768, Math.round(ep.maxTokens))
+        : undefined,
+  }));
 
   const worldbookBooks =
     Array.isArray(input.worldbookBooks) && input.worldbookBooks.length > 0
@@ -324,10 +340,60 @@ function mergeWithDefaults(
     presets: normalizedPresets,
     regexGroups,
     regexRules: normalizedRegexRules,
-    styleConfig: {
-      ...fallback.styleConfig,
-      ...(input.styleConfig && typeof input.styleConfig === 'object' ? input.styleConfig : {}),
-    },
+    styleConfig: (() => {
+      const mergedStyle = {
+        ...fallback.styleConfig,
+        ...(input.styleConfig && typeof input.styleConfig === 'object' ? input.styleConfig : {}),
+      };
+      const rawBinding = mergedStyle.avatarFrameBinding;
+      if (rawBinding && typeof rawBinding === 'object' && typeof rawBinding.url === 'string') {
+        const trimmed = rawBinding.url.trim();
+        const isSafeRel =
+          (trimmed.startsWith('/api/image-bed/files/') || trimmed.startsWith('/assets/')) &&
+          !trimmed.includes('..');
+        let safeUrl = '';
+        if (isSafeRel) {
+          safeUrl = trimmed;
+        } else {
+          try {
+            const parsed = new URL(trimmed);
+            if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+              safeUrl = parsed.toString();
+            }
+          } catch {
+            safeUrl = '';
+          }
+        }
+        const clamp = (val: unknown, min: number, max: number, def: number) =>
+          typeof val === 'number' && Number.isFinite(val) ? Math.min(max, Math.max(min, val)) : def;
+        const src =
+          rawBinding.sourceType === 'upload' ||
+          rawBinding.sourceType === 'external' ||
+          rawBinding.sourceType === 'builtin'
+            ? rawBinding.sourceType
+            : 'external';
+        mergedStyle.avatarFrameBinding = safeUrl
+          ? {
+              enabled: Boolean(rawBinding.enabled),
+              url: safeUrl,
+              title: typeof rawBinding.title === 'string' && rawBinding.title.trim() ? rawBinding.title.trim().slice(0, 60) : '自定义头像框',
+              sourceType: src,
+              insetPercent: clamp(rawBinding.insetPercent, -45, 5, -20),
+              offsetYPercent: clamp(rawBinding.offsetYPercent, -25, 25, 0),
+              opacity: clamp(rawBinding.opacity, 0.2, 1, 1),
+              applyToUser: rawBinding.applyToUser !== false,
+              applyToChar: rawBinding.applyToChar !== false,
+              updatedAt:
+                typeof rawBinding.updatedAt === 'string' && rawBinding.updatedAt
+                  ? rawBinding.updatedAt
+                  : new Date().toISOString(),
+            }
+          : undefined;
+      } else {
+        mergedStyle.avatarFrameBinding = undefined;
+      }
+      return mergedStyle;
+    })(),
     modelConfig: {
       ...mergedModelConfig,
       apiBindings: normalizedBindings,

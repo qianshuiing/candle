@@ -41,6 +41,9 @@ async function callAiNonStream(params: {
         ? {
             baseUrl: sanitizeRelayBaseUrl(activeEp.baseUrl),
             authToken: sanitizeAuthToken(activeEp.authToken),
+            apiFormat: activeEp.apiFormat || 'auto',
+            antiBlankRetry: activeEp.antiBlankRetry !== false,
+            enablePromptCache: activeEp.enablePromptCache !== false,
             modelId:
               activeModel.trim() ||
               activeEp.favoriteModels[0] ||
