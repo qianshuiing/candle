@@ -1,9 +1,6 @@
 import {
-  Disc3,
   Loader2,
-  Maximize2,
   Minimize2,
-  Music2,
   Pause,
   Play,
   SkipBack,
@@ -11,6 +8,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import floatVinylRecord from '../assets/images/float_vinyl_record_cutout.png';
 import type { ThemeMode, ThemeStyle } from '../types/nocturne';
 import {
   formatAudioTime,
@@ -18,6 +16,8 @@ import {
   scopeCustomCssToMusicFloat,
 } from '../utils/musicStore';
 import { useMusicPlayer } from './MusicPlayerContext';
+
+export const BASE_FLOAT_VINYL_URL = floatVinylRecord;
 
 interface FloatingMusicPlayerProps {
   visible: boolean;
@@ -91,8 +91,8 @@ export function FloatingMusicPlayer({
     if (!visible || !state.floatEnabled || !state.floatPos) return;
     const handleResize = () => {
       const el = rootRef.current;
-      const w = el?.offsetWidth || (state.floatMinimized ? 54 : 268);
-      const h = el?.offsetHeight || (state.floatMinimized ? 54 : 88);
+      const w = el?.offsetWidth || (state.floatMinimized ? 60 : 268);
+      const h = el?.offsetHeight || (state.floatMinimized ? 60 : 88);
       const clamped = clampPos(state.floatPos!.x, state.floatPos!.y, w, h);
       if (clamped.x !== state.floatPos!.x || clamped.y !== state.floatPos!.y) {
         setFloatPos(clamped);
@@ -147,8 +147,8 @@ export function FloatingMusicPlayer({
     if (!drag.moved && Math.hypot(dx, dy) < 5) return;
     drag.moved = true;
     const el = rootRef.current;
-    const w = el?.offsetWidth || (minimized ? 54 : 268);
-    const h = el?.offsetHeight || (minimized ? 54 : 88);
+    const w = el?.offsetWidth || (minimized ? 60 : 268);
+    const h = el?.offsetHeight || (minimized ? 60 : 88);
     setDraggingPos(clampPos(drag.originX + dx, drag.originY + dy, w, h));
   };
 
@@ -167,18 +167,18 @@ export function FloatingMusicPlayer({
   };
 
   const hasCover = Boolean(activeTrack?.coverUrl && !coverFailed);
-  const ringCircumference = 2 * Math.PI * 23;
-  const ringDashOffset = ringCircumference * (1 - progressRatio);
 
   return (
     <div
       id="nocturne_music_float"
       ref={rootRef}
+      data-playing={isPlaying ? 'true' : 'false'}
+      data-minimized={minimized ? 'true' : 'false'}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
-      className="fixed z-40 select-none touch-none"
+      className={`fixed z-40 select-none touch-none ${isPlaying ? 'nocturne-music-playing' : ''}`}
       style={{
         ...positionStyle,
         transform: `scale(${scale})`,
@@ -193,83 +193,45 @@ export function FloatingMusicPlayer({
           role="button"
           tabIndex={0}
           aria-label="展开悬浮音乐播放器"
+          title={activeTrack ? `${activeTrack.title}（点击展开控制栏）` : '点击展开音乐控制栏'}
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault();
               setFloatMinimized(false);
             }
           }}
-          className="relative w-[54px] h-[54px] rounded-full border flex items-center justify-center cursor-grab active:cursor-grabbing backdrop-blur-md transition-transform active:scale-95"
-          style={{
-            background: palette.background,
-            borderColor: palette.borderColor,
-            boxShadow: palette.boxShadow,
-            backdropFilter: `blur(${theme.blurPx}px)`,
-            WebkitBackdropFilter: `blur(${theme.blurPx}px)`,
-          }}
+          className="nocturne-float-orb relative w-[58px] h-[58px] sm:w-[62px] sm:h-[62px] flex items-center justify-center cursor-grab active:cursor-grabbing transition-transform active:scale-95"
         >
-          {/* SVG 环形进度圈 */}
-          <svg
-            width="54"
-            height="54"
-            viewBox="0 0 54 54"
-            className="absolute inset-0 -rotate-90 pointer-events-none"
-            aria-hidden="true"
-          >
-            <circle
-              cx="27"
-              cy="27"
-              r="23"
-              fill="none"
-              stroke={palette.borderColor}
-              strokeWidth="2.5"
-              opacity="0.45"
-            />
-            <circle
-              cx="27"
-              cy="27"
-              r="23"
-              fill="none"
-              stroke={palette.accent}
-              strokeWidth="2.5"
-              strokeLinecap="round"
-              strokeDasharray={ringCircumference}
-              strokeDashoffset={ringDashOffset}
-            />
-          </svg>
-
+          {/* 基础悬浮：仅保留一枚干净旋转的黑胶唱片（节日主题通过 CSS 无缝切换） */}
           <div
-            className={`nocturne-music-disc w-9 h-9 rounded-full overflow-hidden flex items-center justify-center border ${
+            className={`nocturne-float-disc nocturne-music-disc relative w-full h-full flex items-center justify-center ${
               isPlaying && theme.spinCover ? 'animate-music-spin' : ''
             }`}
-            style={{
-              borderColor: palette.borderColor,
-              backgroundColor: 'rgba(12, 8, 12, 0.55)',
-              color: palette.accent,
-            }}
           >
-            {hasCover ? (
+            <img
+              src={floatVinylRecord}
+              alt="悬浮黑胶唱片"
+              draggable={false}
+              className="w-full h-full object-contain pointer-events-none select-none drop-shadow-[0_8px_16px_rgba(0,0,0,0.48)]"
+            />
+            {hasCover && (
               <img
                 src={activeTrack!.coverUrl}
                 alt={activeTrack!.title}
                 referrerPolicy="no-referrer"
+                draggable={false}
                 onError={() => setCoverFailed(true)}
-                className="w-full h-full object-cover pointer-events-none"
+                className="nocturne-float-cover absolute w-[36%] h-[36%] rounded-full object-cover pointer-events-none select-none"
               />
-            ) : (
-              <Disc3 size={20} strokeWidth={1.7} />
             )}
           </div>
-          <span
-            className="sr-only"
-            title="点击展开音乐悬浮窗"
-          >
-            <Maximize2 size={10} />
-          </span>
+          {/* 节日主题 / 图床自定义 CSS 悬浮主图与飘浮音符挂点 */}
+          <span className="nocturne-float-art pointer-events-none" aria-hidden="true" />
+          <span className="nocturne-float-notes pointer-events-none" aria-hidden="true" />
         </div>
       ) : (
         <div
-          className={`border backdrop-blur-md cursor-grab active:cursor-grabbing ${
+          className={`nocturne-music-card border backdrop-blur-md cursor-grab active:cursor-grabbing ${
             theme.preset === 'pill'
               ? 'px-3 py-2 w-[min(278px,calc(100vw-24px))]'
               : 'px-3 py-2.5 w-[min(272px,calc(100vw-24px))]'
@@ -285,30 +247,27 @@ export function FloatingMusicPlayer({
           }}
         >
           <div className="flex items-center gap-2.5 min-w-0">
-            {/* 旋转封面 / 黑胶唱片 */}
+            {/* 展开态旋转唱片封面 */}
             <div
-              className={`nocturne-music-disc w-10 h-10 rounded-full overflow-hidden border shrink-0 flex items-center justify-center ${
+              className={`nocturne-music-disc relative w-10 h-10 rounded-full shrink-0 flex items-center justify-center ${
                 isPlaying && theme.spinCover ? 'animate-music-spin' : ''
               }`}
-              style={{
-                borderColor: palette.borderColor,
-                background:
-                  'radial-gradient(circle, rgba(255,255,255,0.14) 0%, rgba(16,10,14,0.85) 62%, rgba(0,0,0,0.95) 100%)',
-                color: palette.accent,
-              }}
             >
-              {hasCover ? (
+              <img
+                src={floatVinylRecord}
+                alt="黑胶唱片"
+                draggable={false}
+                className="w-full h-full object-contain pointer-events-none select-none"
+              />
+              {hasCover && (
                 <img
                   src={activeTrack!.coverUrl}
                   alt={activeTrack!.title}
                   referrerPolicy="no-referrer"
+                  draggable={false}
                   onError={() => setCoverFailed(true)}
-                  className="w-full h-full object-cover pointer-events-none"
+                  className="nocturne-float-cover absolute w-[38%] h-[38%] rounded-full object-cover pointer-events-none select-none"
                 />
-              ) : theme.preset === 'vinyl' ? (
-                <Disc3 size={22} strokeWidth={1.6} />
-              ) : (
-                <Music2 size={18} strokeWidth={1.8} />
               )}
             </div>
 

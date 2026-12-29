@@ -1,6 +1,7 @@
 import halloweenBlackCats from '../assets/images/halloween_black_cats_cutout.png';
 import halloweenChatBg from '../assets/images/halloween_chat_bg_1798209673249.jpg';
 import halloweenPumpkin from '../assets/images/halloween_pumpkin_cutout.png';
+import halloweenSpiderWebFloat from '../assets/images/halloween_spiderweb_float_cutout.png';
 import halloweenStarrySkyStrip from '../assets/images/halloween_starry_sky_strip.jpg';
 import halloweenWebButterfly from '../assets/images/halloween_web_butterfly_cutout.png';
 import halloweenWebSpider from '../assets/images/halloween_web_spider_cutout.png';
@@ -9,13 +10,14 @@ import type { GlobalCssScheme, GlobalStyleConfig } from '../types/nocturne';
 
 export const HALLOWEEN_SCHEME_ID = 'gcss-halloween-witch-cute';
 export const HALLOWEEN_SCHEME_NAME = '星夜巫踪 · 幻梦万圣';
-export const HALLOWEEN_CSS_MARKER = 'halloween-v6-responsive-img-frames';
+export const HALLOWEEN_CSS_MARKER = 'halloween-v7-spinning-spiderweb-float';
 
 export const HALLOWEEN_ASSETS = {
   chatBg: halloweenChatBg,
   witchNavBar: halloweenWitchNavFull,
   starrySkyStrip: halloweenStarrySkyStrip,
   pumpkin: halloweenPumpkin,
+  spiderWebFloat: halloweenSpiderWebFloat,
   blackCats: halloweenBlackCats,
   webButterfly: halloweenWebButterfly,
   webSpider: halloweenWebSpider,
@@ -839,6 +841,72 @@ input[type="checkbox"]:checked::before {
 ::-webkit-scrollbar-thumb {
   background: linear-gradient(180deg, rgba(154, 122, 216, 0.62), rgba(222, 176, 102, 0.6));
   border-radius: 999px;
+}
+
+/* 万圣节主题悬浮美化：蜘蛛网 + 小蜘蛛一整个旋转（图床贴纸 + CSS 旋转动画） */
+@keyframes halloweenWebWholeSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+#nocturne_music_float .nocturne-float-orb {
+  width: 68px;
+  height: 68px;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+#nocturne_music_float .nocturne-float-disc {
+  opacity: 0 !important;
+  pointer-events: none;
+}
+
+#nocturne_music_float .nocturne-float-art {
+  position: absolute;
+  inset: 0;
+  background: url("${halloweenSpiderWebFloat}") center / contain no-repeat;
+  filter: drop-shadow(0 6px 14px rgba(56, 30, 108, 0.52)) drop-shadow(0 0 10px rgba(206, 174, 255, 0.42));
+  animation: halloweenWebWholeSpin 16s linear infinite;
+  transform-origin: center center;
+}
+
+#nocturne_music_float.nocturne-music-playing .nocturne-float-art {
+  animation-duration: 9s;
+}
+
+#nocturne_music_float .nocturne-music-card {
+  background: linear-gradient(145deg, rgba(44, 28, 76, 0.92) 0%, rgba(28, 18, 54, 0.94) 100%) !important;
+  border-color: rgba(244, 206, 134, 0.54) !important;
+  color: #fff6e8 !important;
+  box-shadow: 0 16px 34px -14px rgba(32, 16, 68, 0.62), inset 0 1px 0 rgba(232, 206, 255, 0.22) !important;
+}
+
+#nocturne_music_float .nocturne-music-card .nocturne-music-title {
+  color: #fff8ee !important;
+}
+
+#nocturne_music_float .nocturne-music-card .nocturne-music-btn {
+  color: #e2cff8 !important;
+}
+
+#nocturne_music_float .nocturne-music-card .nocturne-music-disc img {
+  opacity: 0 !important;
+}
+
+#nocturne_music_float .nocturne-music-card .nocturne-music-disc {
+  background: url("${halloweenSpiderWebFloat}") center / contain no-repeat !important;
+  filter: drop-shadow(0 2px 8px rgba(214, 180, 255, 0.45));
+  animation: halloweenWebWholeSpin 14s linear infinite;
+}
+
+#nocturne_music_float .nocturne-music-play-btn {
+  background-color: #9e7ee8 !important;
+  color: #1c1234 !important;
 }`;
 }
 
@@ -853,7 +921,7 @@ export function buildHalloweenThemePatch(
     name: HALLOWEEN_SCHEME_NAME,
     css: buildHalloweenGlobalCss(),
     source: 'featured',
-    summary: '女巫星空扫帚顶栏、可爱黑猫页签、南瓜功能卡、左侧蛛网蝴蝶与右侧吐丝小蜘蛛输入框 · 古堡小幽灵蝙蝠全站主题',
+    summary: '女巫星空扫帚顶栏、整网旋转蛛网小蜘蛛悬浮、可爱黑猫页签、南瓜功能卡、左侧蛛网蝴蝶与右侧吐丝小蜘蛛输入框 · 古堡小幽灵蝙蝠全站主题',
     previewImageUrl: halloweenPumpkin,
     bgImageUrl: halloweenChatBg,
     overlayOpacity: 0.14,

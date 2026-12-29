@@ -101,6 +101,8 @@ interface MiniPhoneModalProps {
     overlay?: PhoneOverlayTool;
     seq: number;
   } | null;
+  hasEmbeddedPhone?: boolean;
+  onSwitchToEmbeddedPhone?: () => void;
 }
 
 const SHOP_CATEGORIES: Array<'全部' | PhoneShopCategory> = [
@@ -134,6 +136,8 @@ export function MiniPhoneModal({
   onUpdatePhoneTheme,
   onUpdateCharacterCast,
   launchTarget,
+  hasEmbeddedPhone = false,
+  onSwitchToEmbeddedPhone,
 }: MiniPhoneModalProps) {
   const [dockTab, setDockTab] = useState<PhoneDockTab>('contacts');
   const [overlayTool, setOverlayTool] = useState<PhoneOverlayTool>('none');
@@ -980,6 +984,23 @@ export function MiniPhoneModal({
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
+            {hasEmbeddedPhone && onSwitchToEmbeddedPhone && (
+              <button
+                type="button"
+                onClick={onSwitchToEmbeddedPhone}
+                title="切回角色卡自带小手机"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-medium cursor-pointer whitespace-nowrap active:scale-95 touch-manipulation transition-transform"
+                style={{
+                  borderColor: phoneAccent,
+                  backgroundColor: 'var(--brass-glow)',
+                  color: phoneAccent,
+                }}
+              >
+                <ArrowRightLeft size={10} />
+                <span>角色卡</span>
+              </button>
+            )}
+
             {/* 一键查看线上聊天摘要 */}
             {overlayTool === 'none' && dockTab === 'contacts' && (
               <button

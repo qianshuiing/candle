@@ -6,6 +6,10 @@ interface SandboxedPanelProps {
   kind: 'html' | 'svg';
   theme: 'dark' | 'light';
   allowSourceToggle?: boolean;
+  fillParent?: boolean;
+  hideBanner?: boolean;
+  externalShowSource?: boolean;
+  externalInteractiveMode?: boolean;
 }
 
 const FORBIDDEN_TAGS = new Set([
@@ -136,7 +140,8 @@ function prepareInteractiveHtml(raw: string): string {
 function buildInteractiveSrcDoc(
   content: string,
   theme: 'dark' | 'light',
-  token: string
+  token: string,
+  fillParent = false
 ): string {
   const safeBody = prepareInteractiveHtml(content);
   const fg = theme === 'dark' ? '#f2e8dc' : '#2a1c1e';
@@ -166,13 +171,14 @@ function buildInteractiveSrcDoc(
   *, *::before, *::after { box-sizing: border-box; }
   html, body {
     margin: 0;
-    padding: 4px;
+    padding: ${fillParent ? '0' : '4px'};
     background: transparent;
     color: var(--n-fg);
     font-family: "Noto Serif SC", "PingFang SC", "Microsoft YaHei", sans-serif;
     font-size: 14px;
     line-height: 1.6;
     overflow-x: hidden;
+    ${fillParent ? 'min-height: 100%; overflow-y: auto; -webkit-overflow-scrolling: touch;' : ''}
     max-width: 100%;
   }
   body > * { max-width: 100%; }
@@ -245,33 +251,43 @@ export function SandboxedPanel({
   kind,
   theme,
   allowSourceToggle = false,
+  fillParent = false,
+  hideBanner = false,
+  externalShowSource,
+  externalInteractiveMode,
 }: SandboxedPanelProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
-  const [showSource, setShowSource] = useState(false);
+  const [internalShowSource, setInternalShowSource] = useState(false);
 
   const isInteractive = useMemo(
     () => kind === 'html' && hasInlineInteractiveScript(content),
     [content, kind]
   );
-  const [interactiveMode, setInteractiveMode] = useState<boolean>(isInteractive);
+  const [internalInteractiveMode, setInternalInteractiveMode] = useState<boolean>(isInteractive);
   const [iframeHeight, setIframeHeight] = useState<number>(380);
   const panelToken = useMemo(
     () => `np_${Math.random().toString(36).slice(2, 10)}`,
     [content]
   );
 
+  const showSource = externalShowSource !== undefined ? externalShowSource : internalShowSource;
+  const interactiveMode =
+    externalInteractiveMode !== undefined
+      ? externalInteractiveMode && isInteractive
+      : internalInteractiveMode;
+
   useEffect(() => {
-    setInteractiveMode(isInteractive);
+    setInternalInteractiveMode(isInteractive);
   }, [isInteractive]);
 
   const interactiveSrcDoc = useMemo(() => {
     if (!interactiveMode || !isInteractive) return '';
-    return buildInteractiveSrcDoc(content, theme, panelToken);
-  }, [content, interactiveMode, isInteractive, panelToken, theme]);
+    return buildInteractiveSrcDoc(content, theme, panelToken, fillParent);
+  }, [content, interactiveMode, isInteractive, panelToken, theme, fillParent]);
 
   useEffect(() => {
-    if (!interactiveMode || !isInteractive) return;
+    if (!interactiveMode || !isInteractive || fillParent) return;
     const onMessage = (event: MessageEvent) => {
       if (event.source !== iframeRef.current?.contentWindow) return;
       const data = event.data as { type?: string; token?: string; height?: number } | null;
@@ -283,7 +299,7 @@ export function SandboxedPanel({
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [interactiveMode, isInteractive, panelToken]);
+  }, [interactiveMode, isInteractive, panelToken, fillParent]);
 
   useEffect(() => {
     if (showSource || (interactiveMode && isInteractive)) return;
@@ -368,8 +384,8 @@ export function SandboxedPanel({
   }, [content, interactiveMode, isInteractive, kind, showSource, theme]);
 
   return (
-    <div className="w-full max-w-full">
-      {(allowSourceToggle || isInteractive) && (
+    <div className={fillParent ? 'w-full max-w-full flex-1 min-h-0 flex flex-col' : 'w-full max-w-full'}>
+      {!hideBanner && (allowSourceToggle || isInteractive) && (
         <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
           {isInteractive ? (
             <span
@@ -384,10 +400,10 @@ export function SandboxedPanel({
           )}
 
           <div className="flex items-center gap-1.5 ml-auto">
-            {isInteractive && !showSource && (
+            {isInteractive && !showSource && externalInteractiveMode === undefined && (
               <button
                 type="button"
-                onClick={() => setInteractiveMode((v) => !v)}
+                onClick={() => setInternalInteractiveMode((v) => !v)}
                 className="inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded border transition-colors whitespace-nowrap shrink-0 cursor-pointer active:scale-95 touch-manipulation"
                 style={{
                   color: interactiveMode ? 'var(--accent)' : 'var(--fg-muted)',
@@ -400,10 +416,10 @@ export function SandboxedPanel({
               </button>
             )}
 
-            {allowSourceToggle && (
+            {allowSourceToggle && externalShowSource === undefined && (
               <button
                 type="button"
-                onClick={() => setShowSource((v) => !v)}
+                onClick={() => setInternalShowSource((v) => !v)}
                 className="inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded border transition-colors whitespace-nowrap shrink-0 cursor-pointer active:scale-95 touch-manipulation"
                 style={{
                   color: 'var(--fg-muted)',
@@ -437,8 +453,12 @@ export function SandboxedPanel({
           sandbox="allow-scripts"
           referrerPolicy="no-referrer"
           srcDoc={interactiveSrcDoc}
-          className="w-full max-w-full border-0 rounded-xl bg-transparent block"
-          style={{ height: `${iframeHeight}px`, minHeight: '120px' }}
+          className={
+            fillParent
+              ? 'w-full max-w-full flex-1 min-h-[260px] h-full border-0 rounded-xl bg-transparent block'
+              : 'w-full max-w-full border-0 rounded-xl bg-transparent block'
+          }
+          style={fillParent ? undefined : { height: `${iframeHeight}px`, minHeight: '120px' }}
         />
       ) : (
         <div ref={hostRef} className="w-full min-h-[24px]" />

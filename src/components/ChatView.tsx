@@ -85,8 +85,10 @@ import {
   extractPhoneCues,
   formatPhoneActionSummary,
 } from '../utils/phoneSync';
+import { extractEmbeddedPhonePanels } from '../utils/embeddedPhone';
 import { BurningCandleThought } from './BurningCandleThought';
 import { ChatPluginsTray, type PluginPanelTab } from './ChatPluginsDrawer';
+import { EmbeddedPhoneModal } from './EmbeddedPhoneModal';
 import { MiniPhoneModal } from './MiniPhoneModal';
 import { RichMessageView, type MiniPhoneJumpTarget } from './RichMessageView';
 
@@ -187,13 +189,44 @@ export function ChatView({
   const [toast, setToast] = useState('');
   const [drawerTab, setDrawerTab] = useState<RightDrawerTab>(null);
   const [phoneOpen, setPhoneOpen] = useState(false);
+  const [phoneModeOverride, setPhoneModeOverride] = useState<'auto' | 'embedded' | 'builtin'>('auto');
+  const [embeddedPhoneInitialId, setEmbeddedPhoneInitialId] = useState<string | null>(null);
   const [phoneLaunchTarget, setPhoneLaunchTarget] = useState<{
     tab: 'contacts' | 'moments' | 'shop' | 'apps' | 'theme';
     overlay?: 'none' | 'memo' | 'gallery' | 'companion' | 'wallet' | 'forum' | 'schedule';
     seq: number;
   } | null>(null);
+  useEffect(() => {
+    setPhoneModeOverride('auto');
+    setEmbeddedPhoneInitialId(null);
+  }, [character.id]);
   const openMiniPhoneAt = (target: MiniPhoneJumpTarget) => {
     const seq = Date.now();
+    if (embeddedPhone.hasEmbeddedPhone) {
+      const targetTagMap: Record<MiniPhoneJumpTarget, string[]> = {
+        contacts: ['phone', 'wechat', 'sms', 'qq'],
+        moments: ['moments', 'moment'],
+        forum: ['forum', 'weibo'],
+        memo: ['memo', 'diary'],
+        apps: ['status', 'statusbox', 'hud', 'phone'],
+      };
+      const preferredTags = targetTagMap[target] || ['phone'];
+      const matched = embeddedPhone.panels.find((p) =>
+        preferredTags.includes(p.tag.toLowerCase())
+      );
+      if (matched) {
+        setEmbeddedPhoneInitialId(matched.id);
+        setPhoneModeOverride('embedded');
+        setPhoneOpen(true);
+        return;
+      }
+      if (target === 'contacts') {
+        setEmbeddedPhoneInitialId(embeddedPhone.primaryPanel?.id || null);
+        setPhoneModeOverride('embedded');
+        setPhoneOpen(true);
+        return;
+      }
+    }
     if (target === 'forum') {
       setPhoneLaunchTarget({ tab: 'apps', overlay: 'forum', seq });
     } else if (target === 'memo') {
@@ -204,6 +237,9 @@ export function ChatView({
       setPhoneLaunchTarget({ tab: 'apps', overlay: 'none', seq });
     } else {
       setPhoneLaunchTarget({ tab: 'contacts', overlay: 'none', seq });
+    }
+    if (embeddedPhone.hasEmbeddedPhone) {
+      setPhoneModeOverride('builtin');
     }
     setPhoneOpen(true);
   };
@@ -287,6 +323,20 @@ export function ChatView({
     () => [...globalRegexRules, ...character.regexRules],
     [globalRegexRules, character.regexRules]
   );
+
+  const embeddedPhone = useMemo(
+    () =>
+      extractEmbeddedPhonePanels({
+        character,
+        messages: activeBranch?.messages || [],
+        globalRegexRules,
+        userName,
+      }),
+    [character, activeBranch?.messages, globalRegexRules, userName]
+  );
+
+  const useEmbeddedPhone =
+    embeddedPhone.hasEmbeddedPhone && phoneModeOverride !== 'builtin';
 
   const contextPreview = useMemo(() => {
     if (!activeBranch) return null;
@@ -1526,28 +1576,37 @@ export function ChatView({
             type="button"
             onClick={() => setPhoneOpen((v) => !v)}
             title={
-              character.phoneDetection && character.phoneDetection.mode !== 'none'
-                ? `${character.phoneDetection.summary}（点击打开小手机）`
+              embeddedPhone.hasEmbeddedPhone
+                ? `已识别角色卡自带小手机（${embeddedPhone.panels.length} 个界面），点击直接打开`
+                : character.phoneDetection && character.phoneDetection.mode !== 'none'
+                ? `${character.phoneDetection.summary}（点击打开内置小手机）`
                 : '打开小手机（线上聊天，与线下剧情互通）'
             }
-            aria-label="打开小手机"
+            aria-label={embeddedPhone.hasEmbeddedPhone ? '打开角色卡小手机' : '打开小手机'}
             className="nocturne-header-btn relative w-9 h-9 sm:w-auto sm:h-auto sm:px-2.5 sm:py-2 rounded-xl sm:rounded-lg border inline-flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer shrink-0 text-xs touch-manipulation"
             style={{
               borderColor:
                 phoneOpen ||
+                embeddedPhone.hasEmbeddedPhone ||
                 (character.phoneDetection && character.phoneDetection.mode !== 'none')
                   ? 'var(--accent)'
                   : 'var(--border-brass)',
-              color: phoneOpen ? 'var(--accent)' : 'var(--brass)',
+              color: phoneOpen || embeddedPhone.hasEmbeddedPhone ? 'var(--accent)' : 'var(--brass)',
               backgroundColor: phoneOpen ? 'var(--brass-glow)' : 'var(--bg-elevated)',
             }}
           >
             <Smartphone size={16} />
-            <span className="hidden sm:inline font-medium">小手机</span>
-            {syncedPhoneCount > 0 && (
+            <span className="hidden sm:inline font-medium">
+              {embeddedPhone.hasEmbeddedPhone ? '卡内手机' : '小手机'}
+            </span>
+            {(syncedPhoneCount > 0 || embeddedPhone.hasEmbeddedPhone) && (
               <span
                 className="w-1.5 h-1.5 rounded-full shrink-0 absolute top-1.5 right-1.5 sm:static"
-                style={{ backgroundColor: 'var(--success)' }}
+                style={{
+                  backgroundColor: embeddedPhone.hasEmbeddedPhone
+                    ? 'var(--accent)'
+                    : 'var(--success)',
+                }}
               />
             )}
           </button>
@@ -3340,28 +3399,41 @@ export function ChatView({
         </div>
       )}
 
-      {activeBranch && (
-        <MiniPhoneModal
-          open={phoneOpen}
-          onClose={() => setPhoneOpen(false)}
-          character={character}
-          activeBranch={activeBranch}
-          userName={userName}
-          userAvatarUrl={userAvatarUrl}
-          worldbook={worldbook}
-          galleryItems={galleryItems}
-          streaming={streaming}
-          styleConfig={styleConfig}
-          apiEndpoints={apiEndpoints}
-          modelConfig={modelConfig}
-          onSendOnlineMessage={handleSendOnlineMessage}
-          onSendTheaterPrompt={handleSendTheaterPrompt}
-          onPatchBranch={patchActiveBranch}
-          onUpdatePhoneTheme={(nextTheme) => onChangeStyle({ phoneTheme: nextTheme })}
-          onUpdateCharacterCast={onUpdateCharacterCast}
-          launchTarget={phoneLaunchTarget}
-        />
-      )}
+      {activeBranch &&
+        (useEmbeddedPhone ? (
+          <EmbeddedPhoneModal
+            open={phoneOpen}
+            onClose={() => setPhoneOpen(false)}
+            characterName={character.name}
+            panels={embeddedPhone.panels}
+            initialPanelId={embeddedPhoneInitialId}
+            styleConfig={styleConfig}
+            onSwitchToBuiltin={() => setPhoneModeOverride('builtin')}
+          />
+        ) : (
+          <MiniPhoneModal
+            open={phoneOpen}
+            onClose={() => setPhoneOpen(false)}
+            character={character}
+            activeBranch={activeBranch}
+            userName={userName}
+            userAvatarUrl={userAvatarUrl}
+            worldbook={worldbook}
+            galleryItems={galleryItems}
+            streaming={streaming}
+            styleConfig={styleConfig}
+            apiEndpoints={apiEndpoints}
+            modelConfig={modelConfig}
+            onSendOnlineMessage={handleSendOnlineMessage}
+            onSendTheaterPrompt={handleSendTheaterPrompt}
+            onPatchBranch={patchActiveBranch}
+            onUpdatePhoneTheme={(nextTheme) => onChangeStyle({ phoneTheme: nextTheme })}
+            onUpdateCharacterCast={onUpdateCharacterCast}
+            launchTarget={phoneLaunchTarget}
+            hasEmbeddedPhone={embeddedPhone.hasEmbeddedPhone}
+            onSwitchToEmbeddedPhone={() => setPhoneModeOverride('embedded')}
+          />
+        ))}
     </div>
   );
 }

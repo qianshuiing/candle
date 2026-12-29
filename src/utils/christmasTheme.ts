@@ -7,18 +7,20 @@ import xmasChatBg from '../assets/images/xmas_chat_bg_1798205546905.jpg';
 import xmasGingerbreadGarland from '../assets/images/xmas_gingerbread_garland_cutout.png';
 import xmasGingerbreadPair from '../assets/images/xmas_gingerbread_pair_cutout.png';
 import xmasMistletoeBellCorner from '../assets/images/xmas_mistletoe_bell_corner_cutout.png';
+import xmasPeelingApple from '../assets/images/xmas_peeling_apple_cutout.png';
 import xmasSidebarBg from '../assets/images/xmas_sidebar_bg_1798205548027.jpg';
 import type { GlobalCssScheme, GlobalStyleConfig } from '../types/nocturne';
 
 export const CHRISTMAS_SCHEME_ID = 'gcss-christmas-snow-cute';
 export const CHRISTMAS_SCHEME_NAME = '圣诞星雪 · 绯红粉雪';
-export const CHRISTMAS_CSS_MARKER = 'xmas-v12-pink-red-image-frames';
+export const CHRISTMAS_CSS_MARKER = 'xmas-v13-peeling-apple-float';
 
 export const CHRISTMAS_ASSETS = {
   chatBg: xmasChatBg,
   sidebarBg: xmasSidebarBg,
   charmIcon: xmasCharmIcon,
   bittenApple: xmasBittenApple,
+  peelingApple: xmasPeelingApple,
   appleCardBg: xmasAppleCardBg,
   gingerbreadPair: xmasGingerbreadPair,
   gingerbreadGarland: xmasGingerbreadGarland,
@@ -836,6 +838,86 @@ input[type="checkbox"]:checked::before {
 ::-webkit-scrollbar-thumb {
   background: linear-gradient(180deg, rgba(224, 122, 148, 0.65), rgba(222, 182, 122, 0.58));
   border-radius: 999px;
+}
+
+/* 圣诞主题悬浮美化：旋转削皮红苹果（图床贴纸 + CSS 连续旋转动画） */
+@keyframes xmasPeelingAppleSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes xmasAppleSparkle {
+  0%, 100% {
+    opacity: 0.25;
+    transform: translate(-4px, 0) scale(0.7);
+  }
+  50% {
+    opacity: 0.95;
+    transform: translate(3px, -6px) scale(1.1);
+  }
+}
+
+#nocturne_music_float .nocturne-float-orb {
+  width: 66px;
+  height: 66px;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+#nocturne_music_float .nocturne-float-disc {
+  opacity: 0 !important;
+  pointer-events: none;
+}
+
+#nocturne_music_float .nocturne-float-art {
+  position: absolute;
+  inset: 0;
+  background: url("${xmasPeelingApple}") center / contain no-repeat;
+  filter: drop-shadow(0 6px 12px rgba(174, 48, 78, 0.42)) drop-shadow(0 0 8px rgba(255, 224, 178, 0.45));
+  animation: xmasPeelingAppleSpin 14s linear infinite;
+  transform-origin: center center;
+}
+
+#nocturne_music_float.nocturne-music-playing .nocturne-float-art {
+  animation-duration: 7.5s;
+}
+
+#nocturne_music_float .nocturne-float-notes::before {
+  content: "✦";
+  position: absolute;
+  top: -2px;
+  right: 0;
+  font-size: 11px;
+  color: #ffe2a4;
+  text-shadow: 0 0 8px rgba(226, 86, 118, 0.72);
+  animation: xmasAppleSparkle 2.4s ease-in-out infinite;
+}
+
+#nocturne_music_float .nocturne-music-card {
+  background: linear-gradient(145deg, rgba(255, 248, 251, 0.94) 0%, rgba(255, 228, 236, 0.92) 100%) !important;
+  border-color: rgba(214, 114, 140, 0.56) !important;
+  color: #4f1a29 !important;
+  box-shadow: 0 14px 32px -14px rgba(174, 48, 78, 0.34), inset 0 1.5px 0 rgba(255, 255, 255, 0.95) !important;
+}
+
+#nocturne_music_float .nocturne-music-card .nocturne-music-disc img {
+  opacity: 0 !important;
+}
+
+#nocturne_music_float .nocturne-music-card .nocturne-music-disc {
+  background: url("${xmasPeelingApple}") center / contain no-repeat !important;
+  filter: drop-shadow(0 3px 6px rgba(174, 48, 78, 0.28));
+  animation: xmasPeelingAppleSpin 12s linear infinite;
+}
+
+#nocturne_music_float .nocturne-music-play-btn {
+  background-color: #c84262 !important;
+  color: #fff9fb !important;
 }`;
 }
 
@@ -850,7 +932,7 @@ export function buildChristmasThemePatch(
     name: CHRISTMAS_SCHEME_NAME,
     css: buildChristmasGlobalCss(),
     source: 'featured',
-    summary: '绯红粉雪配色、原色啃中平安果功能卡、拉手姜饼人页签、粉红拐杖糖顶栏与榭寄生金铃输入框 · 同步美化全站与小手机',
+    summary: '绯红粉雪配色、旋转削皮平安果悬浮、啃中平安果功能卡、拉手姜饼人页签、粉红拐杖糖顶栏与榭寄生金铃输入框 · 同步美化全站与小手机',
     previewImageUrl: xmasBittenApple,
     bgImageUrl: xmasChatBg,
     overlayOpacity: 0.14,

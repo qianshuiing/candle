@@ -18,7 +18,6 @@ import { FloatingMusicPlayer } from './components/FloatingMusicPlayer';
 import { LibraryView } from './components/LibraryView';
 import { MusicPlayerProvider } from './components/MusicPlayerContext';
 import { SettingsView } from './components/SettingsView';
-import { SplashSignature } from './components/SplashSignature';
 import { UserProfileView } from './components/UserProfileView';
 import { WorldbookView } from './components/WorldbookView';
 import { LEI_CHARACTER_ID } from './data/defaults';
@@ -108,9 +107,7 @@ function ensureCharacterSession(
 
 export default function App() {
   const [db, setDb] = useState<NocturneDatabase>(() => loadDatabase());
-  const [route, setRoute] = useState<AppRoute>(() =>
-    db.profile.signed ? 'library' : 'splash'
-  );
+  const [route, setRoute] = useState<AppRoute>('library');
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('hub');
   const [activeCharId, setActiveCharId] = useState<string>(
     () => db.characters[0]?.id || ''
@@ -141,9 +138,6 @@ export default function App() {
       if (!alive) return;
       if (source === 'indexeddb' || source === 'migrated-local') {
         setDb(hydrated);
-        if (hydrated.profile.signed) {
-          setRoute((curr) => (curr === 'splash' ? 'library' : curr));
-        }
         setActiveCharId((curr) => curr || hydrated.characters[0]?.id || '');
       }
       setIdbReady(true);
@@ -211,28 +205,6 @@ export default function App() {
   const activeMask =
     db.masks.find((m) => m.id === db.profile.activeMaskId) || db.masks[0];
   const userName = activeMask?.callName || db.profile.signatureName || '夜游者';
-
-  const handleCompleteSplash = (name: string, signatureDataUrl: string) => {
-    setDb((prev) => {
-      const nextMasks = prev.masks.map((m, idx) =>
-        m.id === prev.profile.activeMaskId || (idx === 0 && !prev.profile.activeMaskId)
-          ? { ...m, callName: name }
-          : m
-      );
-      return {
-        ...prev,
-        profile: {
-          ...prev.profile,
-          signed: true,
-          signatureName: name,
-          signatureDataUrl,
-          signedAt: new Date().toISOString(),
-        },
-        masks: nextMasks,
-      };
-    });
-    setRoute('library');
-  };
 
   const historyRecords = useMemo(() => {
     const charMap = new Map(db.characters.map((c) => [c.id, c]));
@@ -529,6 +501,14 @@ export default function App() {
     [livePreviewTheme]
   );
 
+  const floatingPlayerNode = (
+    <FloatingMusicPlayer
+      visible={route !== 'splash'}
+      appTheme={db.styleConfig.theme}
+      themeStyle={db.styleConfig.themeStyle}
+    />
+  );
+
   const livePreviewBanner = livePreviewTheme ? (
     <div
       className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[60] max-w-[92vw] px-3.5 py-2 rounded-full border backdrop-blur-md shadow-xl flex items-center gap-2.5 text-xs"
@@ -574,23 +554,7 @@ export default function App() {
 
   let pageContent: React.ReactNode;
 
-  if (route === 'splash') {
-    pageContent = (
-      <SplashSignature
-        initialName={db.profile.signatureName}
-        initialSignatureDataUrl={db.profile.signatureDataUrl}
-        styleConfig={db.styleConfig}
-        onComplete={handleCompleteSplash}
-        onSkip={() => {
-          setDb((prev) => ({
-            ...prev,
-            profile: { ...prev.profile, signed: true },
-          }));
-          setRoute('library');
-        }}
-      />
-    );
-  } else if (route === 'chat' && activeCharacter) {
+  if (route === 'chat' && activeCharacter) {
     const currentSession = ensureCharacterSession(db, activeCharacter);
     const enabledGroupIds = new Set(
       db.regexGroups.filter((g) => g.enabled).map((g) => g.id)
@@ -730,6 +694,7 @@ export default function App() {
         onCancelPreviewTheme={() => setLivePreviewTheme(null)}
         onSaveThemeScheme={handleSaveThemeScheme}
       />
+      {floatingPlayerNode}
       {livePreviewBanner}
       </div>
       </AvatarFrameProvider>
@@ -1232,7 +1197,7 @@ export default function App() {
         id="nocturne_main_scroll"
         className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden overscroll-contain safe-bottom"
       >
-        {route === 'library' && (
+        {(route === 'library' || route === 'splash') && (
           <LibraryView
             characters={db.characters}
             sessions={db.sessions}
@@ -1291,6 +1256,7 @@ export default function App() {
           />
         )}
       </main>
+      {floatingPlayerNode}
       {livePreviewBanner}
     </div>
     </AvatarFrameProvider>
@@ -1300,11 +1266,6 @@ export default function App() {
   return (
     <MusicPlayerProvider value={db.musicPlayer} onChange={handleUpdateMusic}>
       {pageContent}
-      <FloatingMusicPlayer
-        visible={route !== 'splash'}
-        appTheme={db.styleConfig.theme}
-        themeStyle={db.styleConfig.themeStyle}
-      />
     </MusicPlayerProvider>
   );
 }

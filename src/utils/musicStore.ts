@@ -6,6 +6,7 @@ import type {
   ThemeMode,
   ThemeStyle,
 } from '../types/nocturne';
+import { scopeCustomCssToContainer } from './parser';
 
 export const MAX_AUDIO_BYTES = 10 * 1024 * 1024; // 10 MB
 export const ALLOWED_AUDIO_EXTENSIONS = ['.mp3', '.wav', '.ogg', '.opus'] as const;
@@ -182,7 +183,7 @@ export function createDefaultMusicPlayerState(): MusicPlayerState {
     volume: 0.78,
     loopMode: 'all',
     floatEnabled: false,
-    floatMinimized: false,
+    floatMinimized: true,
     floatPos: null,
     floatTheme: createDefaultMusicFloatTheme(),
   };
@@ -398,27 +399,8 @@ export function normalizeMusicPlayerState(raw: unknown): MusicPlayerState {
 }
 
 /**
- * 将用户自定义悬浮播放器 CSS 安全限定在 #nocturne_music_float 内，防止污染全局界面。
+ * 将用户自定义悬浮播放器 CSS 安全限定在 #nocturne_music_float 内，完整保留 @keyframes / @media。
  */
 export function scopeCustomCssToMusicFloat(rawCss: string): string {
-  const cleaned = rawCss
-    .replace(/<\/style/gi, '')
-    .replace(/@import[^;]*;/gi, '')
-    .trim();
-  if (!cleaned) return '';
-  return cleaned.replace(/(^|\})\s*([^{}@]+)\s*\{/g, (_match, brace: string, selectorList: string) => {
-    const trimmed = selectorList.trim();
-    if (!trimmed) return `${brace} `;
-    const scoped = trimmed
-      .split(',')
-      .map((sel) => {
-        const s = sel.trim();
-        if (!s) return '';
-        if (s.includes('#nocturne_music_float')) return s;
-        return `#nocturne_music_float ${s}`;
-      })
-      .filter(Boolean)
-      .join(', ');
-    return `${brace} ${scoped} {`;
-  });
+  return scopeCustomCssToContainer(rawCss, '#nocturne_music_float');
 }

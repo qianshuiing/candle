@@ -20,6 +20,7 @@ import type {
   ImageBedItem,
   ImageBedTag,
 } from '../types/nocturne';
+import floatVinylRecord from '../assets/images/float_vinyl_record_cutout.png';
 import { CHRISTMAS_ASSETS } from '../utils/christmasTheme';
 import { HALLOWEEN_ASSETS } from '../utils/halloweenTheme';
 import { OCEAN_ASSETS } from '../utils/oceanTheme';
@@ -38,17 +39,19 @@ interface ImageBedPanelProps {
 
 type BedSubTab = 'hosted' | 'builtin' | 'external';
 
-const TAG_OPTIONS: ImageBedTag[] = ['头像框', '输入框角饰', '卡片贴纸', '背景', '其他'];
+const TAG_OPTIONS: ImageBedTag[] = ['头像框', '悬浮装饰', '输入框角饰', '卡片贴纸', '背景', '其他'];
 
 interface BuiltinAssetEntry {
   id: string;
   title: string;
-  theme: '圣诞粉雪' | '星夜万圣' | '碧海人鱼';
+  theme: '基础通用' | '圣诞粉雪' | '星夜万圣' | '碧海人鱼';
   tag: ImageBedTag;
   url: string;
 }
 
 const BUILTIN_ASSETS: BuiltinAssetEntry[] = [
+  { id: 'base-vinyl', title: '复古酒红黑胶唱片', theme: '基础通用', tag: '悬浮装饰', url: floatVinylRecord },
+  { id: 'xmas-peeling-apple', title: '旋转削皮圣诞苹果', theme: '圣诞粉雪', tag: '悬浮装饰', url: CHRISTMAS_ASSETS.peelingApple },
   { id: 'xmas-apple', title: '绯红啃中平安果', theme: '圣诞粉雪', tag: '头像框', url: CHRISTMAS_ASSETS.bittenApple },
   { id: 'xmas-mistletoe', title: '粉结榭寄生金铃角饰', theme: '圣诞粉雪', tag: '输入框角饰', url: CHRISTMAS_ASSETS.mistletoeBellCorner },
   { id: 'xmas-cane-charm', title: '红白拐杖糖蝴蝶结挂饰', theme: '圣诞粉雪', tag: '输入框角饰', url: CHRISTMAS_ASSETS.candyCaneCharm },
@@ -58,6 +61,7 @@ const BUILTIN_ASSETS: BuiltinAssetEntry[] = [
   { id: 'xmas-chat-bg', title: '粉雪铃铛圣诞树背景', theme: '圣诞粉雪', tag: '背景', url: CHRISTMAS_ASSETS.chatBg },
   { id: 'xmas-sidebar-bg', title: '暖红水彩侧边栏背景', theme: '圣诞粉雪', tag: '背景', url: CHRISTMAS_ASSETS.sidebarBg },
   { id: 'xmas-card-bg', title: '绯红平安果卡底纹', theme: '圣诞粉雪', tag: '背景', url: CHRISTMAS_ASSETS.appleCardBg },
+  { id: 'hw-spiderweb-float', title: '旋转蛛网小蜘蛛', theme: '星夜万圣', tag: '悬浮装饰', url: HALLOWEEN_ASSETS.spiderWebFloat },
   { id: 'hw-pumpkin', title: '星夜幻梦南瓜贴纸', theme: '星夜万圣', tag: '头像框', url: HALLOWEEN_ASSETS.pumpkin },
   { id: 'hw-cats', title: '可爱黑猫双猫挂饰', theme: '星夜万圣', tag: '卡片贴纸', url: HALLOWEEN_ASSETS.blackCats },
   { id: 'hw-butterfly', title: '蛛网蝴蝶左角饰', theme: '星夜万圣', tag: '输入框角饰', url: HALLOWEEN_ASSETS.webButterfly },
@@ -65,6 +69,7 @@ const BUILTIN_ASSETS: BuiltinAssetEntry[] = [
   { id: 'hw-witch-nav', title: '女巫扫帚剪影长条', theme: '星夜万圣', tag: '背景', url: HALLOWEEN_ASSETS.witchNavBar },
   { id: 'hw-sky', title: '星夜紫云星空长条', theme: '星夜万圣', tag: '背景', url: HALLOWEEN_ASSETS.starrySkyStrip },
   { id: 'hw-chat-bg', title: '古堡幽灵蝙蝠背景', theme: '星夜万圣', tag: '背景', url: HALLOWEEN_ASSETS.chatBg },
+  { id: 'oc-conch-music', title: '飘音符珍珠海螺', theme: '碧海人鱼', tag: '悬浮装饰', url: OCEAN_ASSETS.conchMusic },
   { id: 'oc-bubble', title: '虹彩水泡簇贴纸', theme: '碧海人鱼', tag: '头像框', url: OCEAN_ASSETS.bubble },
   { id: 'oc-mermaid', title: '侧躺小美人鱼饰片', theme: '碧海人鱼', tag: '头像框', url: OCEAN_ASSETS.mermaid },
   { id: 'oc-coral', title: '珊瑚海草左角饰', theme: '碧海人鱼', tag: '输入框角饰', url: OCEAN_ASSETS.coralLeft },
@@ -154,6 +159,56 @@ function buildCssSnippetForAsset(
   pointer-events: none;
 }`;
   }
+  if (tag === '悬浮装饰') {
+    const isConch = title.includes('海螺');
+    const isWeb = title.includes('蛛网') || title.includes('蜘蛛');
+    if (isConch) {
+      return `/* 悬浮装饰：${title}（海螺轻摇 + 音符持续飘出） */
+@keyframes floatConchSway {
+  0%, 100% { transform: rotate(-4deg) translateY(0); }
+  50% { transform: rotate(4deg) translateY(-3px); }
+}
+@keyframes floatNoteRiseA {
+  0% { opacity: 0; transform: translate3d(0, 6px, 0) scale(0.75); }
+  20% { opacity: 0.95; }
+  100% { opacity: 0; transform: translate3d(-14px, -28px, 0) scale(1.12); }
+}
+@keyframes floatNoteRiseB {
+  0% { opacity: 0; transform: translate3d(0, 4px, 0) scale(0.7); }
+  22% { opacity: 0.92; }
+  100% { opacity: 0; transform: translate3d(14px, -32px, 0) scale(1.18); }
+}
+#nocturne_music_float .nocturne-float-disc { opacity: 0 !important; }
+#nocturne_music_float .nocturne-float-art {
+  position: absolute; inset: 0;
+  background: url("${safeUrl}") center / contain no-repeat;
+  animation: floatConchSway 3.4s ease-in-out infinite;
+}
+#nocturne_music_float .nocturne-float-notes::before {
+  content: "♪"; position: absolute; right: 8px; top: 2px;
+  font-size: 14px; color: #21a4c6;
+  animation: floatNoteRiseA 2.6s ease-out infinite;
+}
+#nocturne_music_float .nocturne-float-notes::after {
+  content: "♫"; position: absolute; right: 2px; top: 6px;
+  font-size: 13px; color: #8f7ae6;
+  animation: floatNoteRiseB 2.9s ease-out 0.9s infinite;
+}`;
+    }
+    const animName = isWeb ? 'floatWebSpin' : 'floatCharmSpin';
+    const dur = isWeb ? '16s' : '14s';
+    return `/* 悬浮装饰：${title}（整体旋转动画 · 绑定 URL） */
+@keyframes ${animName} {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+#nocturne_music_float .nocturne-float-disc { opacity: 0 !important; }
+#nocturne_music_float .nocturne-float-art {
+  position: absolute; inset: 0;
+  background: url("${safeUrl}") center / contain no-repeat;
+  animation: ${animName} ${dur} linear infinite;
+}`;
+  }
   if (tag === '背景') {
     return `/* 聊天室背景图：${title} */
 #nocturne_background_image {
@@ -199,7 +254,7 @@ export function ImageBedPanel({
   const [extTag, setExtTag] = useState<ImageBedTag>('头像框');
   const [autoBindOnExternal, setAutoBindOnExternal] = useState(true);
 
-  const [builtinFilter, setBuiltinFilter] = useState<'全部' | '圣诞粉雪' | '星夜万圣' | '碧海人鱼'>('全部');
+  const [builtinFilter, setBuiltinFilter] = useState<'全部' | '基础通用' | '圣诞粉雪' | '星夜万圣' | '碧海人鱼'>('全部');
   const [notice, setNotice] = useState('');
   const [copiedKey, setCopiedKey] = useState('');
   const [isDragging, setIsDragging] = useState(false);
@@ -993,7 +1048,7 @@ export function ImageBedPanel({
       {subTab === 'builtin' && (
         <div className="flex flex-col gap-4">
           <div className="flex flex-wrap items-center gap-2">
-            {(['全部', '圣诞粉雪', '星夜万圣', '碧海人鱼'] as const).map((themeName) => (
+            {(['全部', '基础通用', '圣诞粉雪', '星夜万圣', '碧海人鱼'] as const).map((themeName) => (
               <button
                 key={themeName}
                 type="button"

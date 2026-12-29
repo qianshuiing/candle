@@ -63,6 +63,13 @@ export interface PhoneGroup {
   description?: string;
 }
 
+export interface EmbeddedPhonePluginRecord {
+  id: string;
+  title: string;
+  html: string;
+  source: 'extension' | 'tavern-helper';
+}
+
 export interface CharacterCard {
   id: string;
   name: string;
@@ -83,6 +90,7 @@ export interface CharacterCard {
   castMembers?: CastMember[];
   phoneGroups?: PhoneGroup[];
   phoneDetection?: PhoneDetectionReport;
+  embeddedPhonePlugins?: EmbeddedPhonePluginRecord[];
   regexRules: RegexRule[];
   memoryNotes: string;
   createdAt: string;
@@ -392,7 +400,7 @@ export interface GalleryItem {
   createdAt: string;
 }
 
-export type ImageBedTag = '头像框' | '背景' | '输入框角饰' | '卡片贴纸' | '其他';
+export type ImageBedTag = '头像框' | '悬浮装饰' | '背景' | '输入框角饰' | '卡片贴纸' | '其他';
 
 export interface ImageBedItem {
   id: string;

@@ -1,6 +1,7 @@
 import { DEFAULT_WORLDBOOK_SYSTEM_RULE } from '../data/defaults';
 import type {
   CharacterCard,
+  EmbeddedPhonePluginRecord,
   RegexRule,
   WorldbookBook,
   WorldbookEntry,
@@ -309,6 +310,108 @@ function extractTavernRegexRules(data: Record<string, unknown>): RegexRule[] {
   return rules;
 }
 
+const PHONE_EXT_KEY_RE = /(?:phone|mobile|wechat|sms|tavern_helper|js_slash_runner|mini_?app|widget|ui)/i;
+const EXT_HTML_MARKUP_RE = /<(?:div|section|style|script|table|svg|details|article|main|header|nav)\b/i;
+
+/**
+ * 从酒馆角色卡 data.extensions（如 tavern_helper、phone、mini_phone、little_phone 等）
+ * 提取可独立渲染的内嵌小手机 HTML/CSS/JS 插件面板。
+ */
+function extractTavernEmbeddedPhones(data: Record<string, unknown>): EmbeddedPhonePluginRecord[] {
+  const ext = data.extensions;
+  if (!ext || typeof ext !== 'object' || Array.isArray(ext)) return [];
+
+  const extRec = ext as Record<string, unknown>;
+  const results: EmbeddedPhonePluginRecord[] = [];
+  const seen = new Set<string>();
+
+  const pushCandidate = (
+    title: string,
+    rawHtml: string,
+    source: EmbeddedPhonePluginRecord['source']
+  ) => {
+    const html = rawHtml.trim();
+    if (html.length < 120 || !EXT_HTML_MARKUP_RE.test(html)) return;
+    const key = `${html.length}:${html.slice(0, 120)}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    results.push({
+      id: generateId('ephone'),
+      title: (title || '角色卡小手机').slice(0, 28),
+      html,
+      source,
+    });
+  };
+
+  const inspectValue = (
+    val: unknown,
+    hintTitle: string,
+    source: EmbeddedPhonePluginRecord['source'],
+    depth = 0
+  ) => {
+    if (depth > 4 || val == null) return;
+    if (typeof val === 'string') {
+      pushCandidate(hintTitle, val, source);
+      return;
+    }
+    if (Array.isArray(val)) {
+      for (const item of val) {
+        if (item && typeof item === 'object' && !Array.isArray(item)) {
+          const itemRec = item as Record<string, unknown>;
+          const itemTitle =
+            asText(itemRec.name) ||
+            asText(itemRec.title) ||
+            asText(itemRec.scriptName) ||
+            hintTitle;
+          // 优先检查常见 HTML/模板字段
+          const htmlCandidate =
+            asText(itemRec.html) ||
+            asText(itemRec.content) ||
+            asText(itemRec.template) ||
+            asText(itemRec.ui) ||
+            asText(itemRec.markup);
+          if (htmlCandidate) {
+            pushCandidate(itemTitle, htmlCandidate, source);
+          } else {
+            inspectValue(itemRec, itemTitle, source, depth + 1);
+          }
+        } else if (typeof item === 'string') {
+          pushCandidate(hintTitle, item, source);
+        }
+      }
+      return;
+    }
+    if (typeof val === 'object') {
+      const obj = val as Record<string, unknown>;
+      for (const [k, v] of Object.entries(obj)) {
+        if (
+          typeof v === 'string' &&
+          (PHONE_EXT_KEY_RE.test(k) || /^(?:html|content|template|ui|markup|code)$/i.test(k))
+        ) {
+          pushCandidate(asText(obj.name) || asText(obj.title) || k, v, source);
+        } else if (v && typeof v === 'object') {
+          const nextTitle =
+            asText((v as Record<string, unknown>).name) ||
+            asText((v as Record<string, unknown>).title) ||
+            hintTitle ||
+            k;
+          inspectValue(v, nextTitle, source, depth + 1);
+        }
+      }
+    }
+  };
+
+  for (const [key, value] of Object.entries(extRec)) {
+    if (key === 'regex_scripts') continue;
+    if (!PHONE_EXT_KEY_RE.test(key)) continue;
+    const source: EmbeddedPhonePluginRecord['source'] =
+      /tavern_helper|js_slash_runner/i.test(key) ? 'tavern-helper' : 'extension';
+    inspectValue(value, key === 'tavern_helper' ? '角色卡扩展小手机' : key, source, 0);
+  }
+
+  return results;
+}
+
 function extractCharacterBook(
   data: Record<string, unknown>,
   cardName: string,
@@ -472,6 +575,9 @@ function parseCardObject(
       regexRules: Array.isArray(parsed.regexRules)
         ? (parsed.regexRules as RegexRule[])
         : [],
+      embeddedPhonePlugins: Array.isArray(parsed.embeddedPhonePlugins)
+        ? (parsed.embeddedPhonePlugins as EmbeddedPhonePluginRecord[])
+        : undefined,
       memoryNotes: asText(parsed.memoryNotes),
       createdAt: now,
       updatedAt: now,
@@ -520,6 +626,7 @@ function parseCardObject(
 
   const { book, entries } = extractCharacterBook(data, name, now);
   const regexRules = extractTavernRegexRules(data);
+  const embeddedPhonePlugins = extractTavernEmbeddedPhones(data);
   const postHistory = asText(data.post_history_instructions);
 
   const tags = Array.isArray(data.tags)
@@ -574,6 +681,7 @@ function parseCardObject(
     boundWorldbookBookIds: book ? [book.id] : [],
     disabledWorldbookEntryIds: [],
     regexRules,
+    ...(embeddedPhonePlugins.length > 0 ? { embeddedPhonePlugins } : {}),
     memoryNotes: creatorNotes ? `【作者说明】\n${creatorNotes}` : '',
     createdAt: now,
     updatedAt: now,

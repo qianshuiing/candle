@@ -802,7 +802,6 @@ html.style-cyber:not(.dark) {
   filter: blur(2.5px);
 }
 
-
 /* 细致的古书滚动条 */
 ::-webkit-scrollbar {
   width: 6px;

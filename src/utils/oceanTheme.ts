@@ -1,5 +1,6 @@
 import oceanBubble from '../assets/images/ocean_bubble_cutout.png';
 import oceanChatBg from '../assets/images/ocean_chat_bg_1798289943961.jpg';
+import oceanConchMusic from '../assets/images/ocean_conch_music_cutout.png';
 import oceanCoralLeft from '../assets/images/ocean_coral_left_cutout.png';
 import oceanMermaid from '../assets/images/ocean_mermaid_cutout.png';
 import oceanShellRight from '../assets/images/ocean_shell_right_cutout.png';
@@ -8,13 +9,14 @@ import type { GlobalCssScheme, GlobalStyleConfig } from '../types/nocturne';
 
 export const OCEAN_SCHEME_ID = 'gcss-ocean-mermaid-cute';
 export const OCEAN_SCHEME_NAME = '碧海汐梦 · 幻光人鱼';
-export const OCEAN_CSS_MARKER = 'ocean-v5-responsive-img-frames';
+export const OCEAN_CSS_MARKER = 'ocean-v6-musical-conch-float';
 
 export const OCEAN_ASSETS = {
   chatBg: oceanChatBg,
   waveNavBar: oceanWaveNavBar,
   bubble: oceanBubble,
   mermaid: oceanMermaid,
+  conchMusic: oceanConchMusic,
   coralLeft: oceanCoralLeft,
   shellRight: oceanShellRight,
 };
@@ -797,6 +799,150 @@ input[type="checkbox"]:checked::before {
 ::-webkit-scrollbar-thumb {
   background: linear-gradient(180deg, rgba(84, 186, 212, 0.62), rgba(182, 162, 230, 0.58));
   border-radius: 999px;
+}
+
+/* 海洋主题悬浮美化：有音符飘出的珍珠海螺（图床贴纸 + CSS 音符飘升动画） */
+@keyframes oceanConchSway {
+  0%, 100% {
+    transform: rotate(-4deg) translateY(0px);
+  }
+  50% {
+    transform: rotate(4deg) translateY(-3px);
+  }
+}
+
+@keyframes oceanNoteFloatA {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.75) rotate(-12deg);
+  }
+  20% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-14px, -28px, 0) scale(1.12) rotate(10deg);
+  }
+}
+
+@keyframes oceanNoteFloatB {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0) scale(0.7) rotate(10deg);
+  }
+  22% {
+    opacity: 0.92;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(14px, -32px, 0) scale(1.18) rotate(-12deg);
+  }
+}
+
+@keyframes oceanNoteFloatC {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0) scale(0.72) rotate(-6deg);
+  }
+  24% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(3px, -36px, 0) scale(1.06) rotate(8deg);
+  }
+}
+
+#nocturne_music_float .nocturne-float-orb {
+  width: 68px;
+  height: 68px;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  overflow: visible !important;
+}
+
+#nocturne_music_float .nocturne-float-disc {
+  opacity: 0 !important;
+  pointer-events: none;
+}
+
+#nocturne_music_float .nocturne-float-art {
+  position: absolute;
+  inset: 0;
+  background: url("${oceanConchMusic}") center / contain no-repeat;
+  filter: drop-shadow(0 6px 12px rgba(24, 118, 148, 0.38)) drop-shadow(0 0 10px rgba(154, 232, 250, 0.56));
+  animation: oceanConchSway 3.4s ease-in-out infinite;
+  transform-origin: center 62%;
+}
+
+#nocturne_music_float.nocturne-music-playing .nocturne-float-art {
+  animation-duration: 2.1s;
+}
+
+#nocturne_music_float .nocturne-float-notes {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+
+#nocturne_music_float .nocturne-float-notes::before,
+#nocturne_music_float .nocturne-float-notes::after,
+#nocturne_music_float .nocturne-float-orb::after {
+  position: absolute;
+  right: 8px;
+  top: 2px;
+  font-weight: 700;
+  line-height: 1;
+  pointer-events: none;
+  text-shadow: 0 0 8px rgba(114, 224, 248, 0.85), 0 1px 4px rgba(18, 82, 108, 0.45);
+}
+
+#nocturne_music_float .nocturne-float-notes::before {
+  content: "♪";
+  font-size: 14px;
+  color: #21a4c6;
+  animation: oceanNoteFloatA 2.6s ease-out infinite;
+}
+
+#nocturne_music_float .nocturne-float-notes::after {
+  content: "♫";
+  right: 2px;
+  top: 6px;
+  font-size: 13px;
+  color: #8f7ae6;
+  animation: oceanNoteFloatB 2.9s ease-out 0.9s infinite;
+}
+
+#nocturne_music_float .nocturne-float-orb::after {
+  content: "♬";
+  right: 16px;
+  top: 0;
+  font-size: 11px;
+  color: #4dcce6;
+  animation: oceanNoteFloatC 3.1s ease-out 1.7s infinite;
+}
+
+#nocturne_music_float .nocturne-music-card {
+  background: linear-gradient(145deg, rgba(244, 253, 255, 0.94) 0%, rgba(218, 246, 254, 0.92) 100%) !important;
+  border-color: rgba(74, 182, 212, 0.54) !important;
+  color: #143f54 !important;
+  box-shadow: 0 14px 32px -14px rgba(24, 118, 148, 0.34), inset 0 1.5px 0 rgba(255, 255, 255, 0.95) !important;
+}
+
+#nocturne_music_float .nocturne-music-card .nocturne-music-disc img {
+  opacity: 0 !important;
+}
+
+#nocturne_music_float .nocturne-music-card .nocturne-music-disc {
+  background: url("${oceanConchMusic}") center / contain no-repeat !important;
+  filter: drop-shadow(0 3px 6px rgba(24, 118, 148, 0.32));
+  animation: oceanConchSway 2.8s ease-in-out infinite;
+}
+
+#nocturne_music_float .nocturne-music-play-btn {
+  background-color: #1d90b0 !important;
+  color: #f7feff !important;
 }`;
 }
 
@@ -811,7 +957,7 @@ export function buildOceanThemePatch(
     name: OCEAN_SCHEME_NAME,
     css: buildOceanGlobalCss(),
     source: 'featured',
-    summary: '多样水母气泡海洋、翻涌海浪顶栏、虹彩水泡功能卡、侧躺美人鱼页签、左侧珊瑚海草与右侧珍珠贝壳输入框',
+    summary: '多样水母气泡海洋、飘音符珍珠海螺悬浮、翻涌海浪顶栏、虹彩水泡功能卡、侧躺美人鱼页签、左侧珊瑚海草与右侧珍珠贝壳输入框',
     previewImageUrl: oceanBubble,
     bgImageUrl: oceanChatBg,
     overlayOpacity: 0.12,

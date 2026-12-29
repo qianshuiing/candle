@@ -3,6 +3,8 @@ import {
   Check,
   Code2,
   Copy,
+  Download,
+  FileCode2,
   Fingerprint,
   MessageSquare,
   Package,
@@ -10,11 +12,13 @@ import {
   RotateCcw,
   Sparkles,
   Trash2,
+  Upload,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { ASSET_URLS, createDefaultDatabase } from '../data/defaults';
 import type { GlobalCssScheme, GlobalStyleConfig, SplashCardStyle } from '../types/nocturne';
 import { scopeCustomCssToChat, scopeCustomCssToSplash } from '../utils/parser';
+import { downloadJsonFile } from '../utils/storage';
 import {
   buildChristmasGlobalCss,
   buildChristmasThemePatch,
@@ -46,7 +50,7 @@ interface ThemePanelProps {
   onOpenImageBed?: () => void;
 }
 
-type ThemeSubTab = 'chat' | 'packs' | 'splash' | 'guide';
+type ThemeSubTab = 'chat' | 'global' | 'packs' | 'guide';
 
 function extractCssSwatch(css: string): {
   canvas: string;
@@ -278,6 +282,11 @@ const SELECTOR_GROUPS: SelectorGroup[] = [
 export function ThemePanel({ styleConfig, onChange, onReplaySplash, onOpenImageBed }: ThemePanelProps) {
   const [subTab, setSubTab] = useState<ThemeSubTab>('chat');
   const [copiedKey, setCopiedKey] = useState('');
+  const [globalNotice, setGlobalNotice] = useState('');
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasteName, setPasteName] = useState('');
+  const [pasteCode, setPasteCode] = useState('');
+  const importCssInputRef = useRef<HTMLInputElement | null>(null);
 
   const previewScopedChatCss = useMemo(
     () => scopeCustomCssToChat(styleConfig.customCss),
@@ -391,6 +400,117 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash, onOpenImageB
     });
   };
 
+  const showGlobalNotice = (msg: string) => {
+    setGlobalNotice(msg);
+    window.setTimeout(() => {
+      setGlobalNotice((curr) => (curr === msg ? '' : curr));
+    }, 3200);
+  };
+
+  const downloadCssText = (filename: string, cssText: string) => {
+    const blob = new Blob([cssText], { type: 'text/css;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const parseImportedGlobalPayload = (
+    rawText: string,
+    fallbackName: string
+  ): { name: string; css: string; summary: string } | null => {
+    const cleaned = rawText.replace(/^\uFEFF/, '').trim();
+    if (!cleaned) return null;
+    if (cleaned.startsWith('{')) {
+      try {
+        const parsed = JSON.parse(cleaned) as Record<string, unknown>;
+        const css =
+          typeof parsed.css === 'string'
+            ? parsed.css
+            : typeof parsed.customCss === 'string'
+            ? parsed.customCss
+            : '';
+        if (!css.trim()) return null;
+        const name =
+          typeof parsed.name === 'string' && parsed.name.trim()
+            ? parsed.name.trim().slice(0, 32)
+            : fallbackName;
+        const summary =
+          typeof parsed.summary === 'string' && parsed.summary.trim()
+            ? parsed.summary.trim().slice(0, 80)
+            : '外部导入的全局美化方案';
+        return { name, css, summary };
+      } catch {
+        return null;
+      }
+    }
+    return {
+      name: fallbackName.slice(0, 32) || `导入方案 ${globalSchemes.length + 1}`,
+      css: cleaned,
+      summary: '外部导入的 CSS 美化方案',
+    };
+  };
+
+  const saveAndApplyImportedScheme = (payload: {
+    name: string;
+    css: string;
+    summary: string;
+  }) => {
+    const scheme: GlobalCssScheme = {
+      id: generateId('gcss'),
+      name: payload.name,
+      css: payload.css,
+      source: 'custom',
+      summary: payload.summary,
+      updatedAt: new Date().toISOString(),
+    };
+    onChange({
+      globalCssSchemes: [scheme, ...globalSchemes],
+      activeGlobalCssSchemeId: scheme.id,
+    });
+    setSubTab('global');
+    showGlobalNotice(`已导入并应用「${scheme.name}」`);
+  };
+
+  const handleImportCssFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const baseName = file.name.replace(/\.(css|json|txt)$/i, '').trim() || `导入方案 ${globalSchemes.length + 1}`;
+      const payload = parseImportedGlobalPayload(text, baseName);
+      if (!payload) {
+        showGlobalNotice('未识别到有效的 CSS 代码或 JSON 方案内容。');
+        return;
+      }
+      saveAndApplyImportedScheme(payload);
+    } catch {
+      showGlobalNotice('读取文件失败，请重试或改用粘贴导入。');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleApplyPastedScheme = () => {
+    const fallbackName = pasteName.trim() || `导入方案 ${globalSchemes.length + 1}`;
+    const payload = parseImportedGlobalPayload(pasteCode, fallbackName);
+    if (!payload) {
+      showGlobalNotice('请先粘贴有效的 CSS 代码或导出的 JSON 方案。');
+      return;
+    }
+    saveAndApplyImportedScheme({
+      ...payload,
+      name: pasteName.trim() || payload.name,
+    });
+    setPasteName('');
+    setPasteCode('');
+    setPasteOpen(false);
+  };
+
   const insertIntoEditor = (scope: 'global' | 'chat' | 'splash', snippet: string) => {
     if (scope === 'global') {
       if (activeScheme) {
@@ -398,13 +518,13 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash, onOpenImageB
       } else {
         handleCreateScheme(snippet.trim(), '全局方案');
       }
-      setSubTab('splash');
+      setSubTab('global');
     } else if (scope === 'chat') {
       onChange({ customCss: `${styleConfig.customCss || ''}${snippet}` });
       setSubTab('chat');
     } else {
       onChange({ splashCustomCss: `${styleConfig.splashCustomCss || ''}${snippet}` });
-      setSubTab('splash');
+      setSubTab('global');
     }
   };
 
@@ -447,12 +567,12 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash, onOpenImageB
             {(
               [
                 { id: 'chat', label: '聊天页面', icon: <MessageSquare size={13} /> },
+                { id: 'global', label: '全局美化', icon: <FileCode2 size={13} /> },
                 {
                   id: 'packs',
                   label: '美化包',
                   icon: <Package size={13} />,
                 },
-                { id: 'splash', label: '页面美化', icon: <Sparkles size={13} /> },
                 { id: 'guide', label: '美化教程与选择器', icon: <BookOpen size={13} /> },
               ] as const
             ).map((item) => {
@@ -657,7 +777,6 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash, onOpenImageB
                       } else {
                         onChange({ activeGlobalCssSchemeId: CHRISTMAS_SCHEME_ID });
                       }
-                      setSubTab('splash');
                     }}
                     className="nocturne-btn inline-flex items-center justify-center gap-1 px-3 py-2 text-xs rounded-full border cursor-pointer"
                     style={{
@@ -797,7 +916,6 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash, onOpenImageB
                       } else {
                         onChange({ activeGlobalCssSchemeId: HALLOWEEN_SCHEME_ID });
                       }
-                      setSubTab('splash');
                     }}
                     className="nocturne-btn inline-flex items-center justify-center gap-1 px-3 py-2 text-xs rounded-full border cursor-pointer"
                     style={{
@@ -937,7 +1055,6 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash, onOpenImageB
                       } else {
                         onChange({ activeGlobalCssSchemeId: OCEAN_SCHEME_ID });
                       }
-                      setSubTab('splash');
                     }}
                     className="nocturne-btn inline-flex items-center justify-center gap-1 px-3 py-2 text-xs rounded-full border cursor-pointer"
                     style={{
@@ -1010,7 +1127,7 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash, onOpenImageB
                 type="button"
                 onClick={() => {
                   handleCreateScheme('', '专属美化包');
-                  setSubTab('splash');
+                  setSubTab('global');
                 }}
                 className="nocturne-btn inline-flex items-center gap-1 px-2.5 py-1 text-[11px] rounded-md border cursor-pointer"
                 style={{
@@ -1059,19 +1176,6 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash, onOpenImageB
                         前往聊天室找美化小助手「泪 · 星冕占卜师」描述想要的风格，点击回复卡片里的「允许应用并保存至美化包」，成品就会自动收录在这里。
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setSubTab('splash')}
-                      className="nocturne-btn inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs rounded-lg border cursor-pointer"
-                      style={{
-                        borderColor: 'var(--border-brass)',
-                        backgroundColor: 'var(--bg-elevated)',
-                        color: 'var(--fg-secondary)',
-                      }}
-                    >
-                      <Code2 size={12} />
-                      <span>前往页面美化手动创建</span>
-                    </button>
                   </div>
                 );
               }
@@ -1234,7 +1338,7 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash, onOpenImageB
                               type="button"
                               onClick={() => {
                                 onChange({ activeGlobalCssSchemeId: scheme.id });
-                                setSubTab('splash');
+                                setSubTab('global');
                               }}
                               className="nocturne-btn inline-flex items-center gap-1 px-3 py-1.5 text-xs rounded-lg border cursor-pointer"
                               style={{
@@ -1511,627 +1615,350 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash, onOpenImageB
         </div>
       )}
 
-      {/* 子标签 2：页面美化（含全局风格切换 + 开屏签名页美化） */}
-      {subTab === 'splash' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          <div className="lg:col-span-6 nocturne-panel rounded-xl p-5 flex flex-col gap-4">
-            <div
-              className="flex items-center justify-between gap-2 pb-2 border-b"
-              style={{ borderColor: 'var(--border-brass)' }}
-            >
-              <span className="font-display text-sm font-semibold" style={{ color: 'var(--fg-primary)' }}>
-                页面美化与全局风格设置
-              </span>
-              <button
-                type="button"
-                onClick={onReplaySplash}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg cursor-pointer"
-                style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
-              >
-                <Sparkles size={12} />
-                <span>全屏预览</span>
-              </button>
-            </div>
+      {/* 子标签：全局美化（外部 CSS 导入、保存、编辑与一键切换） */}
+      {subTab === 'global' && (
+        <div className="flex flex-col gap-4">
+          <input
+            ref={importCssInputRef}
+            type="file"
+            accept=".css,.json,.txt,text/css,application/json,text/plain"
+            className="hidden"
+            onChange={(e) => void handleImportCssFile(e)}
+          />
 
-            <div>
-              <label className="block text-xs mb-1.5" style={{ color: 'var(--fg-secondary)' }}>
-                全局风格体系
-              </label>
-              <div
-                className="nocturne-tab-group grid grid-cols-3 gap-1.5 p-1 rounded-lg border"
-                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-brass)' }}
-              >
+          {/* 顶部操作栏 */}
+          <div className="nocturne-panel rounded-xl p-4 sm:p-5 flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div>
+                <h2
+                  className="font-display text-sm sm:text-base font-semibold"
+                  style={{ color: 'var(--fg-primary)' }}
+                >
+                  全局 CSS 美化管理
+                </h2>
+                <p className="text-xs mt-0.5" style={{ color: 'var(--fg-muted)' }}>
+                  默认保留原始风格。可直接导入外部写好的 .css 或 .json 方案，保存后一键切换并实时生效（仅作用于主界面，不影响功能逻辑）。
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
                   type="button"
-                  onClick={() =>
-                    onChange({
-                      themeStyle: 'gothic',
-                      theme: 'dark',
-                      bgImageUrl: ASSET_URLS.chatTexture,
-                      overlayOpacity: 0.56,
-                      splashBgImageUrl: ASSET_URLS.splashDesk,
-                    })
-                  }
-                  className={`nocturne-tab-btn ${
-                    themeStyle === 'gothic' ? 'nocturne-tab-btn-active ' : ''
-                  }py-2 px-1.5 sm:px-2 text-[11px] sm:text-xs rounded-md border transition-colors whitespace-normal sm:whitespace-nowrap text-center leading-tight cursor-pointer`}
-                  style={{
-                    borderColor: themeStyle === 'gothic' ? '#7b2432' : 'var(--border-brass)',
-                    backgroundColor: themeStyle === 'gothic' ? '#7b2432' : 'var(--bg-input)',
-                    color: themeStyle === 'gothic' ? '#f7efe2' : 'var(--fg-primary)',
-                  }}
+                  onClick={() => importCssInputRef.current?.click()}
+                  className="nocturne-btn inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg cursor-pointer"
+                  style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
                 >
-                  西方哥特 · 酒红
+                  <Upload size={13} />
+                  <span>导入文件</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
-                    onChange({
-                      themeStyle: 'chinese',
-                      theme: 'light',
-                      overlayOpacity: 0.9,
-                      splashBgImageUrl: ASSET_URLS.chineseDesk,
-                    })
-                  }
-                  className={`nocturne-tab-btn ${
-                    isChineseStyle ? 'nocturne-tab-btn-active ' : ''
-                  }py-2 px-1.5 sm:px-2 text-[11px] sm:text-xs rounded-md border transition-colors whitespace-normal sm:whitespace-nowrap text-center leading-tight cursor-pointer`}
+                  onClick={() => setPasteOpen((v) => !v)}
+                  className="nocturne-btn inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border cursor-pointer"
                   style={{
-                    borderColor: isChineseStyle ? '#1d4e3f' : 'var(--border-brass)',
-                    backgroundColor: isChineseStyle ? '#1d4e3f' : 'var(--bg-input)',
-                    color: isChineseStyle ? '#f6faf6' : 'var(--fg-primary)',
+                    borderColor: pasteOpen ? 'var(--accent)' : 'var(--border-brass)',
+                    backgroundColor: pasteOpen ? 'var(--brass-glow)' : 'var(--bg-elevated)',
+                    color: pasteOpen ? 'var(--accent)' : 'var(--fg-primary)',
                   }}
                 >
-                  中式古风 · 墨绿
+                  <Code2 size={13} />
+                  <span>粘贴导入</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
-                    onChange({
-                      themeStyle: 'cyber',
-                      theme: 'dark',
-                      overlayOpacity: 0.84,
-                      splashBgImageUrl: ASSET_URLS.cyberScreen,
-                    })
-                  }
-                  className={`nocturne-tab-btn ${
-                    isCyberStyle ? 'nocturne-tab-btn-active ' : ''
-                  }py-2 px-1.5 sm:px-2 text-[11px] sm:text-xs rounded-md border transition-colors whitespace-normal sm:whitespace-nowrap text-center leading-tight cursor-pointer`}
+                  onClick={() => handleCreateScheme('', '自定义全局美化')}
+                  className="nocturne-btn inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border cursor-pointer"
                   style={{
-                    borderColor: isCyberStyle ? '#5b4bdb' : 'var(--border-brass)',
-                    backgroundColor: isCyberStyle ? '#5b4bdb' : 'var(--bg-input)',
-                    color: isCyberStyle ? '#f1f5ff' : 'var(--fg-primary)',
-                  }}
-                >
-                  赛博科技 · 蓝紫
-                </button>
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs mb-1.5" style={{ color: 'var(--fg-secondary)' }}>
-                全局明暗配色
-              </label>
-              <div
-                className="nocturne-tab-group flex items-center gap-1.5 p-1 rounded-lg border"
-                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-brass)' }}
-              >
-                <button
-                  type="button"
-                  onClick={() =>
-                    onChange({
-                      theme: 'dark',
-                      bgImageUrl: ASSET_URLS.chatTexture,
-                      overlayOpacity: isChineseStyle ? 0.88 : isCyberStyle ? 0.84 : 0.56,
-                    })
-                  }
-                  className={`nocturne-tab-btn ${
-                    styleConfig.theme === 'dark' ? 'nocturne-tab-btn-active ' : ''
-                  }flex-1 py-2 text-xs rounded-md border cursor-pointer`}
-                  style={{
-                    borderColor:
-                      styleConfig.theme === 'dark' ? 'var(--accent)' : 'var(--border-brass)',
-                    backgroundColor:
-                      styleConfig.theme === 'dark' ? 'var(--brass-glow)' : 'var(--bg-input)',
-                    color: 'var(--fg-primary)',
-                  }}
-                >
-                  {isCyberStyle ? '深蓝暮紫' : isChineseStyle ? '松墨夜绿' : '暗夜酒红'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onChange({ theme: 'light', overlayOpacity: 0.9 })}
-                  className={`nocturne-tab-btn ${
-                    styleConfig.theme === 'light' ? 'nocturne-tab-btn-active ' : ''
-                  }flex-1 py-2 text-xs rounded-md border cursor-pointer`}
-                  style={{
-                    borderColor:
-                      styleConfig.theme === 'light' ? 'var(--accent)' : 'var(--border-brass)',
-                    backgroundColor:
-                      styleConfig.theme === 'light' ? 'var(--brass-glow)' : 'var(--bg-input)',
-                    color: 'var(--fg-primary)',
-                  }}
-                >
-                  {isCyberStyle ? '冷月星银' : isChineseStyle ? '素白宣纸' : '羊皮卷昼夜'}
-                </button>
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs mb-1.5" style={{ color: 'var(--fg-secondary)' }}>
-                桌面烛光氛围色调
-              </label>
-              <div
-                className="nocturne-tab-group grid grid-cols-3 gap-1.5 p-1 rounded-lg border"
-                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-brass)' }}
-              >
-                {(
-                  [
-                    { id: 'parchment', label: '暖烛羊皮' },
-                    { id: 'velvet', label: '暗夜酒红' },
-                    { id: 'glass', label: '冷月清辉' },
-                  ] as const
-                ).map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => onChange({ splashCardStyle: item.id })}
-                    className={`nocturne-tab-btn ${
-                      splashStyle === item.id ? 'nocturne-tab-btn-active ' : ''
-                    }py-2 text-xs rounded-md border cursor-pointer`}
-                    style={{
-                      borderColor:
-                        splashStyle === item.id ? 'var(--accent)' : 'var(--border-brass)',
-                      backgroundColor:
-                        splashStyle === item.id ? 'var(--brass-glow)' : 'var(--bg-input)',
-                      color: 'var(--fg-primary)',
-                    }}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <label className="text-xs flex flex-col gap-1" style={{ color: 'var(--fg-secondary)' }}>
-                <span>亮度 {splashBrightness}%</span>
-                <input
-                  type="range"
-                  min={30}
-                  max={130}
-                  value={splashBrightness}
-                  onChange={(e) => onChange({ splashBgBrightness: Number(e.target.value) })}
-                  className="accent-[#c9a26b]"
-                />
-              </label>
-              <label className="text-xs flex flex-col gap-1" style={{ color: 'var(--fg-secondary)' }}>
-                <span>模糊 {splashBlur}px</span>
-                <input
-                  type="range"
-                  min={0}
-                  max={16}
-                  value={splashBlur}
-                  onChange={(e) => onChange({ splashBgBlur: Number(e.target.value) })}
-                  className="accent-[#c9a26b]"
-                />
-              </label>
-              <label className="text-xs flex flex-col gap-1" style={{ color: 'var(--fg-secondary)' }}>
-                <span>暗角遮罩 {Math.round(splashOverlay * 100)}%</span>
-                <input
-                  type="range"
-                  min={0.1}
-                  max={0.9}
-                  step={0.05}
-                  value={splashOverlay}
-                  onChange={(e) => onChange({ splashOverlayOpacity: Number(e.target.value) })}
-                  className="accent-[#c9a26b]"
-                />
-              </label>
-            </div>
-
-            <div>
-              <label className="block text-xs mb-1" style={{ color: 'var(--fg-secondary)' }}>
-                开屏背景图片 URL（留空使用纯色）
-              </label>
-              <input
-                type="text"
-                value={splashBg}
-                onChange={(e) => onChange({ splashBgImageUrl: e.target.value })}
-                className="w-full px-3 py-2 text-xs font-mono-code rounded-lg border outline-none"
-                style={{
-                  backgroundColor: 'var(--bg-input)',
-                  borderColor: 'var(--border-brass)',
-                  color: 'var(--fg-primary)',
-                }}
-              />
-            </div>
-
-            <div className="pt-2 border-t" style={{ borderColor: 'var(--border-brass)' }}>
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                <label className="text-xs" style={{ color: 'var(--fg-secondary)' }}>
-                  开屏自定义 CSS（作用域锁定于开屏页）
-                </label>
-                <div className="flex flex-wrap gap-1.5">
-                  {SPLASH_SNIPPETS.map((s) => (
-                    <button
-                      key={s.label}
-                      type="button"
-                      onClick={() => insertIntoEditor('splash', s.css)}
-                      className="px-2 py-0.5 text-[11px] rounded border cursor-pointer hover:opacity-85"
-                      style={{
-                        borderColor: 'var(--border-brass)',
-                        color: 'var(--brass)',
-                        backgroundColor: 'var(--bg-elevated)',
-                      }}
-                    >
-                      + {s.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <textarea
-                rows={8}
-                value={styleConfig.splashCustomCss || ''}
-                onChange={(e) => onChange({ splashCustomCss: e.target.value })}
-                className="w-full px-3 py-2.5 text-xs font-mono-code leading-relaxed rounded-lg border outline-none resize-y"
-                style={{
-                  backgroundColor: 'var(--bg-input)',
-                  borderColor: 'var(--border-brass)',
-                  color: 'var(--fg-primary)',
-                }}
-              />
-            </div>
-          </div>
-
-          {/* 开屏微缩实时预览 */}
-          <div className="lg:col-span-6 nocturne-panel rounded-xl overflow-hidden lg:sticky lg:top-20">
-            <div
-              className="px-4 py-3 border-b text-xs flex items-center justify-between"
-              style={{ borderColor: 'var(--border-brass)', color: 'var(--fg-secondary)' }}
-            >
-              <span>页面美化微缩预览</span>
-              <span className="font-mono-code text-[11px]" style={{ color: 'var(--fg-muted)' }}>
-                #nocturne_splash_root
-              </span>
-            </div>
-            <div
-              id="nocturne_splash_root"
-              className="relative aspect-[16/9] w-full flex items-center justify-center overflow-hidden"
-              style={{ backgroundColor: '#0c0507' }}
-            >
-              {previewScopedSplashCss && <style>{previewScopedSplashCss}</style>}
-              <div id="nocturne_splash_bg" className="absolute inset-0 pointer-events-none overflow-hidden">
-                {splashBg && (
-                  <img
-                    src={splashBg}
-                    alt="开屏第一视角桌面牛皮卷纸预览"
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover object-center"
-                    style={{
-                      filter: `brightness(${splashBrightness}%) blur(${splashBlur}px) ${
-                        splashStyle === 'velvet'
-                          ? 'contrast(1.08) saturate(0.88) hue-rotate(-6deg)'
-                          : splashStyle === 'glass'
-                          ? 'contrast(0.98) saturate(0.76) hue-rotate(8deg)'
-                          : ''
-                      }`.trim(),
-                      transform: splashBlur > 0 ? 'scale(1.06)' : undefined,
-                    }}
-                  />
-                )}
-              </div>
-              <div
-                id="nocturne_splash_overlay"
-                className="absolute inset-0 pointer-events-none"
-                style={{
-                  background: `radial-gradient(circle at 50% 54%, transparent 32%, rgba(10, 4, 6, ${Math.min(
-                    0.88,
-                    splashOverlay + 0.28
-                  ).toFixed(2)}) 100%)`,
-                }}
-              />
-              {/* 光效层：赛博呼吸辉光 / 纸卷烛火震颤 */}
-              {isCyberStyle ? (
-                <div
-                  aria-hidden="true"
-                  className="nocturne-splash-candle-glow absolute left-1/2 top-[44%] -translate-x-1/2 -translate-y-1/2 w-64 h-44 rounded-full blur-2xl pointer-events-none animate-cyber-breathe mix-blend-screen"
-                  style={{
-                    background:
-                      'radial-gradient(ellipse, rgba(139, 124, 246, 0.28) 0%, rgba(79, 124, 255, 0.16) 45%, transparent 75%)',
-                  }}
-                />
-              ) : (
-                <div
-                  aria-hidden="true"
-                  className="nocturne-splash-candle-glow absolute -translate-x-1/2 -translate-y-1/2 w-56 h-56 rounded-full pointer-events-none animate-candle-tremor mix-blend-screen"
-                  style={{
-                    left: isChineseStyle ? '35%' : '11%',
-                    top: isChineseStyle ? '13%' : '8%',
-                    background: isChineseStyle
-                      ? 'radial-gradient(circle, rgba(255, 224, 158, 0.34) 0%, rgba(168, 202, 178, 0.14) 35%, transparent 72%)'
-                      : 'radial-gradient(circle, rgba(255, 206, 122, 0.36) 0%, rgba(226, 134, 48, 0.14) 35%, transparent 72%)',
-                  }}
-                />
-              )}
-
-              {/* 右上角跳过示意 */}
-              <span
-                className="nocturne-splash-skip absolute top-2.5 right-2.5 px-2 py-1 text-[10px] rounded opacity-80"
-                style={{
-                  color: isCyberStyle ? '#e2e8ff' : isChineseStyle ? '#edf4ef' : '#eddcc4',
-                  backgroundColor: isCyberStyle
-                    ? 'rgba(12, 16, 44, 0.62)'
-                    : isChineseStyle
-                    ? 'rgba(13, 30, 24, 0.56)'
-                    : 'rgba(18, 8, 10, 0.45)',
-                  border: isCyberStyle
-                    ? '1px solid rgba(139, 124, 246, 0.34)'
-                    : isChineseStyle
-                    ? '1px solid rgba(164, 206, 188, 0.28)'
-                    : '1px solid rgba(214, 176, 122, 0.24)',
-                }}
-              >
-                直接进入
-              </span>
-
-              {/* 互动区预览：赛博透明屏打字+指纹 / 哥特或古风卷纸落笔+盖章 */}
-              {isCyberStyle ? (
-                <div
-                  className="nocturne-splash-canvas-wrap absolute flex flex-col items-center justify-center gap-2 pointer-events-none"
-                  style={{
-                    left: '50%',
-                    top: '44%',
-                    width: '56%',
-                    transform: 'translate(-50%, -50%)',
-                  }}
-                >
-                  <span
-                    className="font-mono-code text-lg sm:text-xl font-medium tracking-[0.14em] text-[#eef2ff]"
-                    style={{ textShadow: '0 0 12px rgba(115, 194, 251, 0.72)' }}
-                  >
-                    Nocturne_
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <span className="inline-flex items-center justify-center w-8 h-8 rounded-full border border-[#73c2fb]/60 bg-[#101438]/55">
-                      <Fingerprint size={17} className="text-[#8fc8ff]" />
-                    </span>
-                    <WaxEmblemSeal variant="cyber" size={28} />
-                  </div>
-                </div>
-              ) : (
-                <div
-                  className="nocturne-splash-canvas-wrap absolute flex items-center justify-center pointer-events-none"
-                  style={{
-                    left: isChineseStyle ? '69%' : '63.5%',
-                    top: isChineseStyle ? '62%' : '66%',
-                    width: '28%',
-                    height: '52px',
-                    transform: isChineseStyle
-                      ? 'translate(-50%, -50%) rotate(12deg) skewX(-5deg)'
-                      : 'translate(-50%, -50%) rotate(10.5deg) skewX(-6deg)',
-                  }}
-                >
-                  <div className="flex flex-col items-center mix-blend-multiply">
-                    <span
-                      className={`${
-                        isChineseStyle
-                          ? 'font-calligraphy-zh text-3xl'
-                          : 'font-script text-2xl sm:text-3xl'
-                      } leading-none -rotate-2 whitespace-nowrap`}
-                      style={{ color: isChineseStyle ? '#142921' : '#261013' }}
-                    >
-                      {isChineseStyle ? '夜游者' : 'Nocturne'}
-                    </span>
-                    <span
-                      className="w-20 h-[1.5px] -mt-0.5 opacity-75"
-                      style={{ backgroundColor: isChineseStyle ? '#1d4e3f' : '#5c1f27' }}
-                    />
-                  </div>
-                  <div className="absolute -right-2 -bottom-2">
-                    <WaxEmblemSeal
-                      variant={isChineseStyle ? 'chinese' : 'gothic'}
-                      size={isChineseStyle ? 30 : 36}
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* 全局自定义代码美化方案库（涵盖折叠侧边栏、顶栏、按键、卡片与聊天页，开屏动画除外） */}
-          <div className="lg:col-span-12 nocturne-panel rounded-xl p-5 sm:p-6 flex flex-col gap-4">
-            <div
-              className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b"
-              style={{ borderColor: 'var(--border-brass)' }}
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span
-                  className="w-8 h-8 rounded-lg flex items-center justify-center border shrink-0"
-                  style={{
-                    backgroundColor: 'var(--brass-glow)',
                     borderColor: 'var(--border-brass)',
+                    backgroundColor: 'var(--bg-elevated)',
+                    color: 'var(--fg-secondary)',
+                  }}
+                >
+                  <Plus size={13} />
+                  <span>新建空白</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onChange({ activeGlobalCssSchemeId: '' });
+                    showGlobalNotice('已恢复原始风格');
+                  }}
+                  disabled={!activeSchemeId}
+                  className="nocturne-btn inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                  style={{
+                    borderColor: 'var(--border-brass)',
+                    backgroundColor: 'var(--bg-surface)',
                     color: 'var(--brass)',
                   }}
                 >
-                  <Code2 size={15} />
-                </span>
-                <div className="min-w-0">
-                  <h3 className="font-display text-sm sm:text-base font-semibold" style={{ color: 'var(--fg-primary)' }}>
-                    全局自定义代码美化（可保存多个方案）
-                  </h3>
-                  <p className="text-[11px] mt-0.5" style={{ color: 'var(--fg-muted)' }}>
-                    生效范围：除开屏动画外的全站界面（包含折叠侧边栏、顶栏、按键、卡片与聊天页面），修改即刻生效。
-                  </p>
-                </div>
-              </div>
-
-              <div
-                className="nocturne-tab-group inline-flex flex-wrap items-center gap-1.5 p-1 rounded-lg border shrink-0"
-                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-brass)' }}
-              >
-                {activeSchemeId && (
-                  <button
-                    type="button"
-                    onClick={() => onChange({ activeGlobalCssSchemeId: '' })}
-                    className="nocturne-tab-btn px-3 py-1.5 text-xs rounded-md border cursor-pointer"
-                    style={{ borderColor: 'var(--border-brass)', color: 'var(--fg-secondary)' }}
-                  >
-                    停用代码美化
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => handleCreateScheme('', '全局方案')}
-                  className="nocturne-tab-btn nocturne-tab-btn-active inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-md cursor-pointer"
-                  style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
-                >
-                  <Plus size={13} />
-                  <span>新建方案</span>
+                  <RotateCcw size={13} />
+                  <span>恢复原始风格</span>
                 </button>
               </div>
             </div>
 
-            {/* 方案列表切换 */}
-            {globalSchemes.length === 0 ? (
+            {globalNotice && (
               <div
-                className="rounded-xl border border-dashed p-6 text-center flex flex-col items-center gap-3"
-                style={{ borderColor: 'var(--border-brass)', backgroundColor: 'var(--bg-elevated)' }}
+                className="px-3 py-1.5 rounded-lg border text-xs"
+                style={{
+                  borderColor: 'var(--border-brass)',
+                  backgroundColor: 'var(--brass-glow)',
+                  color: 'var(--fg-primary)',
+                }}
               >
-                <p className="text-xs" style={{ color: 'var(--fg-muted)' }}>
-                  还没有保存的全局代码美化方案。点击下方按钮一键新建空白方案或载入示例片段。
-                </p>
-                <div className="flex flex-wrap justify-center gap-2">
-                  {GLOBAL_SNIPPETS.map((s) => (
-                    <button
-                      key={s.label}
-                      type="button"
-                      onClick={() => handleCreateScheme(s.css.trim(), s.label)}
-                      className="nocturne-btn px-3 py-1.5 text-xs rounded-lg border cursor-pointer hover:opacity-90"
-                      style={{
-                        borderColor: 'var(--border-brass)',
-                        color: 'var(--brass)',
-                        backgroundColor: 'var(--bg-surface)',
-                      }}
-                    >
-                      + 以「{s.label}」新建
-                    </button>
-                  ))}
-                </div>
+                {globalNotice}
               </div>
-            ) : (
-              <>
-                <div className="flex flex-wrap gap-2">
+            )}
+
+            {/* 粘贴导入折叠区 */}
+            {pasteOpen && (
+              <div
+                className="rounded-xl border p-3.5 flex flex-col gap-2.5"
+                style={{
+                  borderColor: 'var(--border-brass)',
+                  backgroundColor: 'var(--bg-surface)',
+                }}
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    value={pasteName}
+                    onChange={(e) => setPasteName(e.target.value)}
+                    placeholder="方案名称（例如：深夜玻璃风）"
+                    className="flex-1 min-w-[180px] px-3 py-1.5 text-xs rounded-lg border outline-none"
+                    style={{
+                      backgroundColor: 'var(--bg-input)',
+                      borderColor: 'var(--border-brass)',
+                      color: 'var(--fg-primary)',
+                    }}
+                  />
                   <button
                     type="button"
-                    onClick={() => onChange({ activeGlobalCssSchemeId: '' })}
-                    className="px-3 py-1.5 text-xs rounded-lg border cursor-pointer"
-                    style={{
-                      borderColor: !activeSchemeId ? 'var(--accent)' : 'var(--border-brass)',
-                      backgroundColor: !activeSchemeId ? 'var(--brass-glow)' : 'var(--bg-elevated)',
-                      color: !activeSchemeId ? 'var(--fg-primary)' : 'var(--fg-secondary)',
-                    }}
+                    onClick={handleApplyPastedScheme}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-lg cursor-pointer"
+                    style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
                   >
-                    默认外观（不使用代码）
+                    <Check size={12} />
+                    <span>保存并应用</span>
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPasteOpen(false);
+                      setPasteCode('');
+                      setPasteName('');
+                    }}
+                    className="px-2.5 py-1.5 text-xs rounded-lg border cursor-pointer"
+                    style={{ borderColor: 'var(--border-brass)', color: 'var(--fg-muted)' }}
+                  >
+                    取消
+                  </button>
+                </div>
+                <textarea
+                  rows={6}
+                  value={pasteCode}
+                  onChange={(e) => setPasteCode(e.target.value)}
+                  placeholder="在这里粘贴你在外部写好的 CSS 代码，或粘贴导出的 JSON 美化方案..."
+                  className="w-full px-3 py-2 text-xs font-mono-code leading-relaxed rounded-lg border outline-none resize-y"
+                  style={{
+                    backgroundColor: 'var(--bg-input)',
+                    borderColor: 'var(--border-brass)',
+                    color: 'var(--fg-primary)',
+                  }}
+                />
+              </div>
+            )}
+          </div>
+
+          {/* 左侧：已保存方案列表；右侧：实时代码编辑器 */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+            <div className="lg:col-span-4 nocturne-panel rounded-xl p-4 flex flex-col gap-2">
+              <div className="flex items-center justify-between pb-1.5 border-b" style={{ borderColor: 'var(--border-brass)' }}>
+                <span className="text-xs font-medium" style={{ color: 'var(--fg-primary)' }}>
+                  已保存方案（{globalSchemes.length}）
+                </span>
+                <span className="text-[10px]" style={{ color: 'var(--fg-muted)' }}>
+                  {activeScheme ? '已启用自定义' : '原始风格'}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => onChange({ activeGlobalCssSchemeId: '' })}
+                className="w-full px-3 py-2.5 rounded-lg border text-left flex items-center justify-between gap-2 cursor-pointer transition-colors"
+                style={{
+                  borderColor: !activeSchemeId ? 'var(--accent)' : 'var(--border-brass)',
+                  backgroundColor: !activeSchemeId ? 'var(--brass-glow)' : 'var(--bg-elevated)',
+                  color: 'var(--fg-primary)',
+                }}
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-medium truncate">原始风格（默认）</div>
+                  <div className="text-[10px] truncate mt-0.5" style={{ color: 'var(--fg-muted)' }}>
+                    不加载任何外部全局 CSS
+                  </div>
+                </div>
+                {!activeSchemeId && (
+                  <span className="text-[10px] shrink-0 font-medium" style={{ color: 'var(--accent)' }}>
+                    使用中
+                  </span>
+                )}
+              </button>
+
+              {globalSchemes.length === 0 ? (
+                <div
+                  className="rounded-lg border border-dashed p-4 text-center text-[11px] leading-relaxed"
+                  style={{ borderColor: 'var(--border-brass)', color: 'var(--fg-muted)' }}
+                >
+                  还没有保存的外部方案。点上方「导入文件」或「粘贴导入」即可添加。
+                </div>
+              ) : (
+                <div className="flex flex-col gap-1.5 max-h-[380px] overflow-y-auto pr-0.5">
                   {globalSchemes.map((scheme) => {
-                    const isActive = scheme.id === activeSchemeId;
+                    const isCurrent = scheme.id === activeSchemeId;
                     return (
                       <button
                         key={scheme.id}
                         type="button"
                         onClick={() => onChange({ activeGlobalCssSchemeId: scheme.id })}
-                        className="px-3 py-1.5 text-xs rounded-lg border cursor-pointer max-w-[200px] truncate"
+                        className="w-full px-3 py-2.5 rounded-lg border text-left flex items-center justify-between gap-2 cursor-pointer transition-colors"
                         style={{
-                          borderColor: isActive ? 'var(--accent)' : 'var(--border-brass)',
-                          backgroundColor: isActive ? 'var(--brass-glow)' : 'var(--bg-elevated)',
-                          color: isActive ? 'var(--fg-primary)' : 'var(--fg-secondary)',
+                          borderColor: isCurrent ? 'var(--accent)' : 'var(--border-brass)',
+                          backgroundColor: isCurrent ? 'var(--brass-glow)' : 'var(--bg-elevated)',
+                          color: 'var(--fg-primary)',
                         }}
                       >
-                        {isActive ? '● ' : ''}
-                        {scheme.name}
+                        <div className="min-w-0">
+                          <div className="text-xs font-medium truncate">{scheme.name}</div>
+                          <div className="text-[10px] truncate mt-0.5" style={{ color: 'var(--fg-muted)' }}>
+                            {getSchemeSourceMeta(scheme).label}
+                            {scheme.css ? ` · ${scheme.css.length} 字符` : ''}
+                          </div>
+                        </div>
+                        {isCurrent && (
+                          <span className="text-[10px] shrink-0 font-medium" style={{ color: 'var(--accent)' }}>
+                            使用中
+                          </span>
+                        )}
                       </button>
                     );
                   })}
                 </div>
+              )}
+            </div>
 
-                {activeScheme && (
-                  <div
-                    className="rounded-xl p-4 border flex flex-col gap-3"
-                    style={{ borderColor: 'var(--border-brass)', backgroundColor: 'var(--bg-elevated)' }}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <input
-                        type="text"
-                        value={activeScheme.name}
-                        onChange={(e) => handleUpdateActiveScheme({ name: e.target.value })}
-                        placeholder="输入方案名称"
-                        className="flex-1 min-w-[160px] px-3 py-1.5 text-xs rounded-lg border outline-none"
-                        style={{
-                          backgroundColor: 'var(--bg-input)',
-                          borderColor: 'var(--border-brass)',
-                          color: 'var(--fg-primary)',
-                        }}
-                      />
-                      <div className="flex items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => handleDuplicateScheme(activeScheme)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] rounded-lg border cursor-pointer"
-                          style={{ borderColor: 'var(--border-brass)', color: 'var(--fg-secondary)' }}
-                        >
-                          <Copy size={11} />
-                          <span>另存副本</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteScheme(activeScheme.id)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] rounded-lg border cursor-pointer"
-                          style={{ borderColor: 'var(--border-brass)', color: 'var(--danger)' }}
-                        >
-                          <Trash2 size={11} />
-                          <span>删除</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[11px] mr-1" style={{ color: 'var(--fg-muted)' }}>
-                        一键插入：
-                      </span>
-                      {GLOBAL_SNIPPETS.map((s) => (
-                        <button
-                          key={s.label}
-                          type="button"
-                          onClick={() => insertIntoEditor('global', s.css)}
-                          className="px-2 py-0.5 text-[11px] rounded border cursor-pointer hover:opacity-85"
-                          style={{
-                            borderColor: 'var(--border-brass)',
-                            color: 'var(--brass)',
-                            backgroundColor: 'var(--bg-surface)',
-                          }}
-                        >
-                          + {s.label}
-                        </button>
-                      ))}
-                    </div>
-
-                    <textarea
-                      rows={10}
-                      value={activeScheme.css}
-                      onChange={(e) => handleUpdateActiveScheme({ css: e.target.value })}
-                      placeholder="在这里编写全站 CSS 代码，例如修改 #nocturne_sidebar、.nocturne-card、.nocturne-btn、.nocturne-btn-primary 等（作用域锁定于 #nocturne_app_shell，绝不会影响开屏动画）"
-                      className="w-full px-3.5 py-2.5 text-xs font-mono-code leading-relaxed rounded-lg border outline-none resize-y"
+            <div className="lg:col-span-8 nocturne-panel rounded-xl p-4 sm:p-5 flex flex-col gap-3">
+              {!activeScheme ? (
+                <div
+                  className="rounded-xl border border-dashed p-8 text-center flex flex-col items-center gap-3"
+                  style={{ borderColor: 'var(--border-brass)', backgroundColor: 'var(--bg-surface)' }}
+                >
+                  <FileCode2 size={24} style={{ color: 'var(--brass)' }} />
+                  <div className="text-xs leading-relaxed max-w-md" style={{ color: 'var(--fg-secondary)' }}>
+                    当前正在使用<strong>原始风格</strong>。从左侧选中一个已保存方案，或点击上方「导入文件 / 粘贴导入 / 新建空白」，即可在这里实时编辑并应用全局 CSS。
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <input
+                      type="text"
+                      value={activeScheme.name}
+                      onChange={(e) => handleUpdateActiveScheme({ name: e.target.value })}
+                      placeholder="输入方案名称"
+                      className="flex-1 min-w-[160px] px-3 py-1.5 text-xs rounded-lg border outline-none"
                       style={{
                         backgroundColor: 'var(--bg-input)',
                         borderColor: 'var(--border-brass)',
                         color: 'var(--fg-primary)',
                       }}
                     />
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const safeName = (activeScheme.name || 'nocturne-theme').replace(/[\\/:*?"<>|]/g, '_');
+                          downloadCssText(`${safeName}.css`, activeScheme.css || '');
+                          showGlobalNotice('已导出 .css 文件');
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] rounded-lg border cursor-pointer"
+                        style={{ borderColor: 'var(--border-brass)', color: 'var(--fg-secondary)' }}
+                      >
+                        <Download size={11} />
+                        <span>导出 CSS</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const safeName = (activeScheme.name || 'nocturne-theme').replace(/[\\/:*?"<>|]/g, '_');
+                          downloadJsonFile(`${safeName}.json`, activeScheme);
+                          showGlobalNotice('已导出 .json 方案');
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] rounded-lg border cursor-pointer"
+                        style={{ borderColor: 'var(--border-brass)', color: 'var(--fg-secondary)' }}
+                      >
+                        <Download size={11} />
+                        <span>导出 JSON</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDuplicateScheme(activeScheme)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] rounded-lg border cursor-pointer"
+                        style={{ borderColor: 'var(--border-brass)', color: 'var(--fg-secondary)' }}
+                      >
+                        <Copy size={11} />
+                        <span>复制</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleDeleteScheme(activeScheme.id);
+                          showGlobalNotice(`已删除「${activeScheme.name}」`);
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] rounded-lg border cursor-pointer"
+                        style={{ borderColor: 'var(--border-brass)', color: 'var(--danger)' }}
+                      >
+                        <Trash2 size={11} />
+                        <span>删除</span>
+                      </button>
+                    </div>
                   </div>
-                )}
-              </>
-            )}
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] mr-1" style={{ color: 'var(--fg-muted)' }}>
+                      常用片段：
+                    </span>
+                    {GLOBAL_SNIPPETS.map((s) => (
+                      <button
+                        key={s.label}
+                        type="button"
+                        onClick={() => insertIntoEditor('global', s.css)}
+                        className="px-2 py-0.5 text-[11px] rounded border cursor-pointer hover:opacity-85"
+                        style={{
+                          borderColor: 'var(--border-brass)',
+                          color: 'var(--brass)',
+                          backgroundColor: 'var(--bg-surface)',
+                        }}
+                      >
+                        + {s.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <textarea
+                    rows={14}
+                    value={activeScheme.css}
+                    onChange={(e) => handleUpdateActiveScheme({ css: e.target.value })}
+                    placeholder="在这里编写或粘贴全局 CSS（修改自动保存并实时生效，作用域安全限制在主界面容器内）"
+                    className="w-full px-3.5 py-2.5 text-xs font-mono-code leading-relaxed rounded-lg border outline-none resize-y"
+                    style={{
+                      backgroundColor: 'var(--bg-input)',
+                      borderColor: 'var(--border-brass)',
+                      color: 'var(--fg-primary)',
+                    }}
+                  />
+                </>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -2147,7 +1974,7 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash, onOpenImageB
               {[
                 {
                   step: '01 · 先调滑块定氛围',
-                  body: '不需要写代码，先在「聊天页面」或「页面美化」替换背景图 URL，拖动亮度、模糊度和遮罩滑块，即可快速做出通透或复古暗调底图。',
+                  body: '不需要写代码，先在「聊天页面」替换背景图 URL，拖动亮度、模糊度和遮罩滑块，即可快速做出通透或复古暗调底图；进阶用户可在「全局美化」直接导入外部 .css 或 .json。',
                 },
                 {
                   step: '02 · 点选分区选择器',

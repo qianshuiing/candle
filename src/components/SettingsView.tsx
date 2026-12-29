@@ -168,20 +168,8 @@ export function SettingsView({
     {
       id: 'styles',
       title: '主题',
-      meta: `${
-        db.styleConfig.themeStyle === 'cyber'
-          ? db.styleConfig.theme === 'dark'
-            ? '深蓝暮紫'
-            : '冷月星银'
-          : db.styleConfig.themeStyle === 'chinese'
-          ? db.styleConfig.theme === 'dark'
-            ? '松墨夜绿'
-            : '素白宣纸'
-          : db.styleConfig.theme === 'dark'
-          ? '暗夜酒红'
-          : '羊皮卷昼夜'
-      } · 含页面美化`,
-      desc: '统一管理聊天页面与页面美化，全局风格与明暗配色切换、背景调节、CSS 及美化教程。',
+      meta: db.styleConfig.activeGlobalCssSchemeId ? '已应用全局美化' : '原始风格',
+      desc: '保留原始风格，支持导入/保存/编辑外部全局 CSS 美化代码、聊天页面美化与美化包管理。',
       icon: <Palette size={18} />,
     },
     {
