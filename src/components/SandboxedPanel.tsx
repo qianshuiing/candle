@@ -1,15 +1,43 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Code2, Eye, ShieldCheck, Smartphone } from 'lucide-react';
+import { idbSetPluginVars } from '../utils/idb';
+import {
+  buildTavernHelperShimJs,
+  type TavernHelperBridgeButton,
+  type TavernHelperBridgeVariables,
+} from '../utils/tavernHelperShim';
+
+export interface SandboxedBridgeMessage {
+  id?: string;
+  role: 'user' | 'assistant' | 'system';
+  content: string;
+}
+
+export interface SandboxedBridgeContext {
+  scriptId?: string;
+  scriptName?: string;
+  characterName: string;
+  characterAvatar?: string;
+  userName: string;
+  messages: SandboxedBridgeMessage[];
+  buttons?: TavernHelperBridgeButton[];
+  initialVariables?: TavernHelperBridgeVariables;
+  varsStorageKey?: string;
+}
 
 interface SandboxedPanelProps {
   content: string;
-  kind: 'html' | 'svg';
+  kind: 'html' | 'svg' | 'script';
   theme: 'dark' | 'light';
   allowSourceToggle?: boolean;
   fillParent?: boolean;
   hideBanner?: boolean;
   externalShowSource?: boolean;
   externalInteractiveMode?: boolean;
+  autoOpenPhone?: boolean;
+  bridgeContext?: SandboxedBridgeContext;
+  onPluginButtonsChange?: (buttons: TavernHelperBridgeButton[]) => void;
+  buttonClickSignal?: { name: string; seq: number } | null;
 }
 
 const FORBIDDEN_TAGS = new Set([
@@ -111,9 +139,15 @@ function sanitizeDomTree(root: Element): void {
   }
 }
 
-/**
- * 检测 HTML 片段是否包含酒馆内置小手机常用的内联交互脚本（不含外链脚本）
- */
+/** 转义会提前闭合 <script> 标签或触发 HTML 注释解析的字符序列 */
+function escapeForInlineScript(raw: string): string {
+  return raw
+    .replace(/<\/script/gi, '<\\/script')
+    .replace(/<!--/g, '<\\!--')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
 function hasInlineInteractiveScript(content: string): boolean {
   return (
     /<script(?![^>]*\bsrc\s*=)[^>]*>[\s\S]+?<\/script>/i.test(content) ||
@@ -121,9 +155,6 @@ function hasInlineInteractiveScript(content: string): boolean {
   );
 }
 
-/**
- * 清理不允许在隔离交互沙盒中出现的外链脚本、META 劫持、嵌套 iframe 等
- */
 function prepareInteractiveHtml(raw: string): string {
   return raw
     .replace(/<script[^>]*\bsrc\s*=[^>]*>[\s\S]*?<\/script>/gi, '')
@@ -156,7 +187,7 @@ function buildInteractiveSrcDoc(
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: https:; font-src data: https:; connect-src 'none'; form-action 'none';" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: https:; media-src data: https:; font-src data: https:; connect-src 'none'; form-action 'none';" />
 <style>
   :root {
     color-scheme: ${theme};
@@ -188,7 +219,6 @@ function buildInteractiveSrcDoc(
 </style>
 <script>
   (function () {
-    // 为不透明 sandbox iframe 提供安全内存态 storage，避免酒馆小手机脚本因 SecurityError 报错中断
     function makeMemStorage() {
       var store = Object.create(null);
       return {
@@ -241,10 +271,102 @@ function buildInteractiveSrcDoc(
 }
 
 /**
- * 隔离式 HTML / SVG / 酒馆内置小手机渲染器：
- * - 默认静态 HTML/CSS 走 Shadow DOM 隔离，保留纯 CSS radio/checkbox 页签与手机端自适应
- * - 若检测到酒馆卡内联交互脚本（<script> 或 onclick），支持在无同源权限、无联网权限的
- *   iframe sandbox="allow-scripts" 中安全运行，并自动同步真实高度，彻底避免小手机失灵或溢出。
+ * 为酒馆 `tavern_helper.scripts` 自带的独立小手机 JS 应用（如「龙族小手机」）
+ * 构建完全隔离的沙盒文档：
+ * - 不开放同源权限（无 `allow-same-origin`），无法读取主应用 IndexedDB/localStorage/API 密钥
+ * - 禁绝 `connect-src`，无法向外偷偷上传对话或数据
+ * - 仅允许图片/音频/字体等只读展示资源（`data: https: blob:`）
+ * - 注入轻量 Tavern Helper 兼容桥，提供内存态存储、事件总线与只读当前对话摘要，
+ *   并在初始化完成后自动展开独立小手机主界面（如 `LongzuWhitePhone.open()` 或点击悬浮球）。
+ */
+function buildStandaloneScriptSrcDoc(
+  scriptCode: string,
+  theme: 'dark' | 'light',
+  token: string,
+  autoOpenPhone: boolean,
+  bridgeContext?: SandboxedBridgeContext
+): string {
+  const safeBridgeJson = escapeForInlineScript(
+    JSON.stringify({
+      scriptId: bridgeContext?.scriptId || 'card-phone-script',
+      scriptName: bridgeContext?.scriptName || '角色卡小手机',
+      characterName: bridgeContext?.characterName || '角色',
+      characterAvatar: bridgeContext?.characterAvatar || '',
+      userName: bridgeContext?.userName || '你',
+      buttons: bridgeContext?.buttons || [],
+      initialVariables: bridgeContext?.initialVariables || {},
+      messages: (bridgeContext?.messages || []).slice(-60).map((m, idx) => ({
+        message_id: idx,
+        name:
+          m.role === 'user'
+            ? bridgeContext?.userName || '你'
+            : bridgeContext?.characterName || '角色',
+        role: m.role,
+        message: String(m.content || '').slice(0, 8000),
+        is_hidden: false,
+        swipe_id: 0,
+        swipes: [String(m.content || '').slice(0, 8000)],
+      })),
+    })
+  );
+
+  const shimJs = buildTavernHelperShimJs({
+    token,
+    autoOpenPhone,
+    bridgeJsonEscaped: safeBridgeJson,
+  });
+  const safeScript = escapeForInlineScript(scriptCode);
+
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: https: blob:; media-src data: https: blob:; font-src data: https:; connect-src 'none'; form-action 'none';" />
+<style>
+  :root { color-scheme: ${theme}; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: transparent;
+    font-family: "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  }
+  #nocturne-script-error {
+    display: none;
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    top: 12px;
+    z-index: 2147483647;
+    padding: 12px 14px;
+    border-radius: 14px;
+    border: 1px solid rgba(184, 75, 87, 0.45);
+    background: rgba(255, 248, 248, 0.96);
+    color: #7b2432;
+    font-size: 12px;
+    line-height: 1.5;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
+    word-break: break-word;
+  }
+</style>
+<script>${shimJs}</script>
+</head>
+<body>
+<div id="nocturne-script-error" role="alert"></div>
+<script>${safeScript}</script>
+</body>
+</html>`;
+}
+
+/**
+ * 隔离式 HTML / SVG / 角色卡自带独立小手机渲染器：
+ * - 静态 HTML/CSS 走 Shadow DOM 隔离，保留纯 CSS radio/checkbox 页签
+ * - 含内联交互脚本的 HTML 面板在 `sandbox="allow-scripts"` iframe 中运行
+ * - 角色卡自带的独立 JS 小手机（`kind === 'script'`，如酒馆 tavern_helper.scripts）
+ *   在完全隔离的沙盒 iframe 中运行并注入轻量兼容桥，无需接管角色卡正文或开场白。
  */
 export function SandboxedPanel({
   content,
@@ -255,54 +377,167 @@ export function SandboxedPanel({
   hideBanner = false,
   externalShowSource,
   externalInteractiveMode,
+  autoOpenPhone = true,
+  bridgeContext,
+  onPluginButtonsChange,
+  buttonClickSignal,
 }: SandboxedPanelProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [internalShowSource, setInternalShowSource] = useState(false);
 
+  const isScriptApp = kind === 'script';
   const isInteractive = useMemo(
-    () => kind === 'html' && hasInlineInteractiveScript(content),
-    [content, kind]
+    () => isScriptApp || (kind === 'html' && hasInlineInteractiveScript(content)),
+    [content, isScriptApp, kind]
   );
   const [internalInteractiveMode, setInternalInteractiveMode] = useState<boolean>(isInteractive);
   const [iframeHeight, setIframeHeight] = useState<number>(380);
   const panelToken = useMemo(
     () => `np_${Math.random().toString(36).slice(2, 10)}`,
-    [content]
+    [content, kind]
   );
 
   const showSource = externalShowSource !== undefined ? externalShowSource : internalShowSource;
-  const interactiveMode =
-    externalInteractiveMode !== undefined
-      ? externalInteractiveMode && isInteractive
-      : internalInteractiveMode;
+  const interactiveMode = isScriptApp
+    ? true
+    : externalInteractiveMode !== undefined
+    ? externalInteractiveMode && isInteractive
+    : internalInteractiveMode;
 
   useEffect(() => {
     setInternalInteractiveMode(isInteractive);
   }, [isInteractive]);
 
-  const interactiveSrcDoc = useMemo(() => {
-    if (!interactiveMode || !isInteractive) return '';
+  const srcDoc = useMemo(() => {
+    if (showSource || !interactiveMode || !isInteractive) return '';
+    if (isScriptApp) {
+      return buildStandaloneScriptSrcDoc(content, theme, panelToken, autoOpenPhone, bridgeContext);
+    }
     return buildInteractiveSrcDoc(content, theme, panelToken, fillParent);
-  }, [content, interactiveMode, isInteractive, panelToken, theme, fillParent]);
+  }, [
+    autoOpenPhone,
+    bridgeContext?.characterName,
+    bridgeContext?.characterAvatar,
+    bridgeContext?.userName,
+    bridgeContext?.scriptId,
+    bridgeContext?.scriptName,
+    bridgeContext?.varsStorageKey,
+    content,
+    fillParent,
+    interactiveMode,
+    isInteractive,
+    isScriptApp,
+    panelToken,
+    showSource,
+    theme,
+  ]);
+
+  // 当主对话有新消息时，平滑同步给已打开的 JS-Slash-Runner 独立小手机
+  useEffect(() => {
+    if (!isScriptApp || showSource || !bridgeContext?.messages) return;
+    const win = iframeRef.current?.contentWindow;
+    if (!win) return;
+    win.postMessage(
+      {
+        type: 'nocturne-th-messages-sync',
+        token: panelToken,
+        messages: bridgeContext.messages.slice(-60).map((m, idx) => ({
+          message_id: idx,
+          name:
+            m.role === 'user'
+              ? bridgeContext.userName || '你'
+              : bridgeContext.characterName || '角色',
+          role: m.role,
+          message: String(m.content || '').slice(0, 8000),
+          is_hidden: false,
+          swipe_id: 0,
+          swipes: [String(m.content || '').slice(0, 8000)],
+        })),
+      },
+      '*'
+    );
+  }, [bridgeContext?.messages, bridgeContext?.userName, bridgeContext?.characterName, isScriptApp, panelToken, showSource]);
+
+  // 宿主点击脚本按钮时，转发至隔离沙盒触发 getButtonEvent(name)
+  useEffect(() => {
+    if (!isScriptApp || showSource || !buttonClickSignal?.name) return;
+    const win = iframeRef.current?.contentWindow;
+    if (!win) return;
+    win.postMessage(
+      {
+        type: 'nocturne-th-button-click',
+        token: panelToken,
+        name: buttonClickSignal.name,
+      },
+      '*'
+    );
+  }, [buttonClickSignal?.seq, buttonClickSignal?.name, isScriptApp, panelToken, showSource]);
 
   useEffect(() => {
-    if (!interactiveMode || !isInteractive || fillParent) return;
+    if (!interactiveMode || !isInteractive) return;
+    const varsStorageKey = bridgeContext?.varsStorageKey;
     const onMessage = (event: MessageEvent) => {
       if (event.source !== iframeRef.current?.contentWindow) return;
-      const data = event.data as { type?: string; token?: string; height?: number } | null;
-      if (!data || data.type !== 'nocturne-panel-height' || data.token !== panelToken) return;
-      const nextH = Number(data.height);
-      if (Number.isFinite(nextH) && nextH >= 60 && nextH <= 1200) {
-        setIframeHeight(Math.ceil(nextH) + 8);
+      const data = event.data as {
+        type?: string;
+        token?: string;
+        height?: number;
+        vars?: unknown;
+        buttons?: unknown;
+      } | null;
+      if (!data || data.token !== panelToken) return;
+
+      if (data.type === 'nocturne-panel-height' && !fillParent && !isScriptApp) {
+        const nextH = Number(data.height);
+        if (Number.isFinite(nextH) && nextH >= 60 && nextH <= 1200) {
+          setIframeHeight(Math.ceil(nextH) + 8);
+        }
+        return;
+      }
+
+      if (data.type === 'nocturne-th-vars' && isScriptApp && varsStorageKey) {
+        if (data.vars && typeof data.vars === 'object' && !Array.isArray(data.vars)) {
+          try {
+            const serialized = JSON.stringify(data.vars);
+            // 限制单插件持久化变量不超过 512 KB，避免恶意或异常膨胀占用本地空间
+            if (serialized.length <= 512_000) {
+              void idbSetPluginVars(varsStorageKey, JSON.parse(serialized));
+            }
+          } catch {
+            // 忽略无法序列化的异常对象
+          }
+        }
+        return;
+      }
+
+      if (data.type === 'nocturne-th-buttons' && isScriptApp && onPluginButtonsChange) {
+        if (Array.isArray(data.buttons)) {
+          const safeButtons: TavernHelperBridgeButton[] = data.buttons
+            .slice(0, 12)
+            .filter(
+              (b): b is { name: string; visible?: boolean } =>
+                Boolean(b && typeof b === 'object' && typeof (b as { name?: unknown }).name === 'string')
+            )
+            .map((b) => ({ name: b.name.slice(0, 28), visible: b.visible !== false }));
+          onPluginButtonsChange(safeButtons);
+        }
       }
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [interactiveMode, isInteractive, panelToken, fillParent]);
+  }, [
+    bridgeContext?.varsStorageKey,
+    fillParent,
+    interactiveMode,
+    isInteractive,
+    isScriptApp,
+    onPluginButtonsChange,
+    panelToken,
+  ]);
 
   useEffect(() => {
-    if (showSource || (interactiveMode && isInteractive)) return;
+    if (showSource || isScriptApp || (interactiveMode && isInteractive)) return;
     const host = hostRef.current;
     if (!host) return;
 
@@ -381,7 +616,15 @@ export function SandboxedPanel({
     }
 
     shadow.appendChild(wrapper);
-  }, [content, interactiveMode, isInteractive, kind, showSource, theme]);
+  }, [content, interactiveMode, isInteractive, isScriptApp, kind, showSource, theme]);
+
+  const sourcePreviewText = useMemo(() => {
+    if (!showSource) return '';
+    if (content.length > 60_000) {
+      return `${content.slice(0, 60_000)}\n\n…（源码共 ${Math.round(content.length / 1024)} KB，已截取前 60 KB 展示以免卡顿）`;
+    }
+    return content;
+  }, [content, showSource]);
 
   return (
     <div className={fillParent ? 'w-full max-w-full flex-1 min-h-0 flex flex-col' : 'w-full max-w-full'}>
@@ -400,7 +643,7 @@ export function SandboxedPanel({
           )}
 
           <div className="flex items-center gap-1.5 ml-auto">
-            {isInteractive && !showSource && externalInteractiveMode === undefined && (
+            {isInteractive && !isScriptApp && !showSource && externalInteractiveMode === undefined && (
               <button
                 type="button"
                 onClick={() => setInternalInteractiveMode((v) => !v)}
@@ -437,22 +680,22 @@ export function SandboxedPanel({
 
       {showSource ? (
         <pre
-          className="font-mono-code text-xs p-3 rounded-lg overflow-x-auto border whitespace-pre-wrap break-words"
+          className="font-mono-code text-xs p-3 rounded-lg overflow-x-auto overflow-y-auto flex-1 min-h-0 border whitespace-pre-wrap break-words"
           style={{
             backgroundColor: 'var(--bg-input)',
             borderColor: 'var(--border-brass)',
             color: 'var(--fg-secondary)',
           }}
         >
-          {content}
+          {sourcePreviewText}
         </pre>
       ) : interactiveMode && isInteractive ? (
         <iframe
           ref={iframeRef}
-          title="酒馆内置小手机沙盒预览"
+          title={isScriptApp ? '角色卡自带独立小手机' : '酒馆内置小手机沙盒预览'}
           sandbox="allow-scripts"
           referrerPolicy="no-referrer"
-          srcDoc={interactiveSrcDoc}
+          srcDoc={srcDoc}
           className={
             fillParent
               ? 'w-full max-w-full flex-1 min-h-[260px] h-full border-0 rounded-xl bg-transparent block'

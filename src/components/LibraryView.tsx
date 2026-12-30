@@ -64,6 +64,10 @@ export function LibraryView({
     if (result.card.regexRules.length > 0) {
       extras.push(`正则 ${result.card.regexRules.length} 条`);
     }
+    if (result.card.embeddedPhonePlugins && result.card.embeddedPhonePlugins.length > 0) {
+      const names = result.card.embeddedPhonePlugins.map((p) => `「${p.title}」`).join('、');
+      extras.push(`自带小手机 ${names}`);
+    }
     const suffix = extras.length > 0 ? `（含${extras.join('、')}）` : '';
     setNotice(`已导入 ${result.formatLabel}「${result.card.name}」${suffix}。`);
     if (result.card.phoneDetection && result.card.phoneDetection.mode !== 'none') {

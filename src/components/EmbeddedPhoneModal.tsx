@@ -3,6 +3,7 @@ import {
   Battery,
   Code2,
   Eye,
+  Loader2,
   Maximize2,
   Minimize2,
   ShieldCheck,
@@ -14,32 +15,47 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 import type { GlobalStyleConfig } from '../types/nocturne';
 import type { EmbeddedPhonePanel } from '../utils/embeddedPhone';
+import { idbGetPluginScript, idbGetPluginVars } from '../utils/idb';
 import { DEFAULT_PHONE_THEME, resolvePhoneBackground } from '../utils/phoneSync';
-import { SandboxedPanel } from './SandboxedPanel';
+import type {
+  TavernHelperBridgeButton,
+  TavernHelperBridgeVariables,
+} from '../utils/tavernHelperShim';
+import { SandboxedPanel, type SandboxedBridgeContext } from './SandboxedPanel';
 
 interface EmbeddedPhoneModalProps {
   open: boolean;
   onClose: () => void;
+  characterId?: string;
   characterName: string;
   panels: EmbeddedPhonePanel[];
   initialPanelId?: string | null;
   styleConfig: GlobalStyleConfig;
+  bridgeContext?: SandboxedBridgeContext;
   onSwitchToBuiltin: () => void;
 }
 
 export function EmbeddedPhoneModal({
   open,
   onClose,
+  characterId,
   characterName,
   panels,
   initialPanelId,
   styleConfig,
+  bridgeContext,
   onSwitchToBuiltin,
 }: EmbeddedPhoneModalProps) {
   const [expanded, setExpanded] = useState(false);
   const [activeId, setActiveId] = useState<string>(initialPanelId || panels[0]?.id || '');
   const [showSource, setShowSource] = useState(false);
   const [interactiveMode, setInteractiveMode] = useState(true);
+  const [loadedCode, setLoadedCode] = useState<string>('');
+  const [loadedVars, setLoadedVars] = useState<TavernHelperBridgeVariables>({});
+  const [loadingCode, setLoadingCode] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [pluginButtons, setPluginButtons] = useState<TavernHelperBridgeButton[]>([]);
+  const [buttonClickSignal, setButtonClickSignal] = useState<{ name: string; seq: number } | null>(null);
 
   useEffect(() => {
     if (initialPanelId && panels.some((p) => p.id === initialPanelId)) {
@@ -55,28 +71,277 @@ export function EmbeddedPhoneModal({
     }
   }, [initialPanelId, panels, activeId]);
 
+  const activePanel = panels.find((p) => p.id === activeId) || panels[0];
+  const pluginVarsKey =
+    characterId && activePanel
+      ? `${characterId}:${activePanel.id.replace(/^ext_/, '')}`
+      : '';
+
+  useEffect(() => {
+    if (!open || !activePanel) return;
+    setPluginButtons(
+      (activePanel.buttonNames || []).map((name) => ({ name, visible: true }))
+    );
+    setButtonClickSignal(null);
+
+    let cancelled = false;
+    const isScript = activePanel.kind === 'script';
+    const needsScriptLoad = Boolean(activePanel.scriptKey);
+    const needsVarsLoad = isScript && Boolean(pluginVarsKey);
+
+    if (!needsScriptLoad && !needsVarsLoad) {
+      setLoadedCode(activePanel.html);
+      setLoadedVars({});
+      setLoadingCode(false);
+      setLoadError('');
+      return;
+    }
+
+    setLoadingCode(true);
+    setLoadError('');
+    setLoadedCode('');
+
+    Promise.all([
+      needsScriptLoad
+        ? idbGetPluginScript(activePanel.scriptKey!)
+        : Promise.resolve(activePanel.html),
+      needsVarsLoad
+        ? idbGetPluginVars<TavernHelperBridgeVariables>(pluginVarsKey)
+        : Promise.resolve(null),
+    ])
+      .then(([code, savedVars]) => {
+        if (cancelled) return;
+        if (!code) {
+          setLoadError('未在本地存储中找到该角色卡的小手机脚本，请重新导入该角色卡 PNG/JSON。');
+        } else {
+          setLoadedCode(code);
+          setLoadedVars(savedVars || {});
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setLoadError('读取角色卡小手机脚本失败，请重试或重新导入角色卡。');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingCode(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [open, activePanel?.id, activePanel?.scriptKey, activePanel?.html, pluginVarsKey]);
+
   const clockText = useMemo(() => {
     const now = new Date();
     return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   }, [open]);
 
-  if (!open || panels.length === 0) return null;
+  if (!open || !activePanel) return null;
 
-  const activePanel = panels.find((p) => p.id === activeId) || panels[0];
+  const isStandaloneScript = activePanel.kind === 'script';
   const phoneTheme = { ...DEFAULT_PHONE_THEME, ...(styleConfig.phoneTheme || {}) };
   const isDark = styleConfig.theme === 'dark';
   const isCyber = styleConfig.themeStyle === 'cyber';
   const phoneAccent = phoneTheme.accentColor || 'var(--accent)';
 
+  const enrichedBridgeContext: SandboxedBridgeContext | undefined = bridgeContext
+    ? {
+        ...bridgeContext,
+        scriptId: activePanel.id,
+        scriptName: activePanel.title,
+        buttons: pluginButtons,
+        initialVariables: loadedVars,
+        varsStorageKey: pluginVarsKey || undefined,
+      }
+    : undefined;
+
+  const visibleButtons = pluginButtons.filter((b) => b.visible);
+
+  const renderBodyContent = () => {
+    if (loadingCode) {
+      return (
+        <div
+          className="flex-1 flex flex-col items-center justify-center gap-2.5 px-6 text-center"
+          style={{ color: 'var(--fg-secondary)' }}
+        >
+          <Loader2 size={22} className="animate-spin" style={{ color: phoneAccent }} />
+          <p className="text-xs">正在启动「{activePanel.title}」…</p>
+        </div>
+      );
+    }
+    if (loadError) {
+      return (
+        <div className="flex-1 flex flex-col items-center justify-center gap-3 px-6 text-center">
+          <p className="text-xs leading-relaxed" style={{ color: 'var(--fg-secondary)' }}>
+            {loadError}
+          </p>
+          <button
+            type="button"
+            onClick={onSwitchToBuiltin}
+            className="px-3 py-1.5 rounded-full border text-xs cursor-pointer"
+            style={{
+              borderColor: 'var(--border-brass)',
+              backgroundColor: 'var(--bg-surface)',
+              color: phoneAccent,
+            }}
+          >
+            先用内置小手机
+          </button>
+        </div>
+      );
+    }
+    return (
+      <SandboxedPanel
+        key={`${activePanel.id}_${activePanel.scriptKey || 'inline'}`}
+        content={loadedCode}
+        kind={isStandaloneScript ? 'script' : 'html'}
+        theme={styleConfig.theme}
+        fillParent
+        hideBanner
+        autoOpenPhone
+        bridgeContext={enrichedBridgeContext}
+        onPluginButtonsChange={setPluginButtons}
+        buttonClickSignal={buttonClickSignal}
+        externalShowSource={showSource}
+        externalInteractiveMode={interactiveMode}
+      />
+    );
+  };
+
+  // 角色卡自带独立 JS 小手机（如「龙族小手机」白瓷版）本身就带完整机身外壳与状态栏：
+  // 直接提供干净无双层边框的宽敞舞台，让角色卡原生小手机完整呈现。
+  if (isStandaloneScript) {
+    return (
+      <div className="fixed inset-0 z-50 flex flex-col pointer-events-auto">
+        {/* 轻微暗化背景，点击空白处关闭 */}
+        <div
+          className="fixed inset-0 bg-black/42 backdrop-blur-[2px]"
+          onClick={onClose}
+        />
+
+        {/* 顶部极简控制条（不遮挡角色卡自带小手机的状态栏） */}
+        <div
+          className="relative z-10 shrink-0 h-11 px-3 sm:px-5 border-b flex items-center justify-between gap-2 backdrop-blur-md"
+          style={{
+            backgroundColor: isDark ? 'rgba(18, 13, 20, 0.88)' : 'rgba(252, 248, 242, 0.92)',
+            borderColor: 'var(--border-brass)',
+          }}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <Smartphone size={14} style={{ color: phoneAccent }} className="shrink-0" />
+            <span className="text-xs font-semibold truncate" style={{ color: 'var(--fg-primary)' }}>
+              {activePanel.title}
+            </span>
+            <span className="hidden sm:inline text-[11px] truncate" style={{ color: 'var(--fg-muted)' }}>
+              · {characterName} 自带小手机
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {panels.length > 1 && (
+              <div className="hidden md:flex items-center gap-1 mr-1">
+                {panels.map((panel) => {
+                  const active = panel.id === activePanel.id;
+                  return (
+                    <button
+                      key={panel.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveId(panel.id);
+                        setShowSource(false);
+                      }}
+                      className="px-2 py-0.5 rounded-full border text-[10px] whitespace-nowrap cursor-pointer"
+                      style={{
+                        borderColor: active ? phoneAccent : 'var(--border-brass)',
+                        backgroundColor: active ? 'var(--brass-glow)' : 'transparent',
+                        color: active ? phoneAccent : 'var(--fg-secondary)',
+                      }}
+                    >
+                      {panel.title}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {visibleButtons.slice(0, 2).map((btn) => (
+              <button
+                key={btn.name}
+                type="button"
+                onClick={() => setButtonClickSignal({ name: btn.name, seq: Date.now() })}
+                title={`触发插件按钮：${btn.name}`}
+                className="hidden sm:inline-flex items-center px-2 py-1 rounded-full border text-[10px] font-medium cursor-pointer whitespace-nowrap active:scale-95 touch-manipulation transition-transform"
+                style={{
+                  borderColor: 'var(--border-brass)',
+                  backgroundColor: 'transparent',
+                  color: 'var(--fg-secondary)',
+                }}
+              >
+                {btn.name}
+              </button>
+            ))}
+
+            <button
+              type="button"
+              onClick={onSwitchToBuiltin}
+              title="切换回夜游内置小手机（保留聊天同步、商城与钱包）"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[10px] font-medium cursor-pointer whitespace-nowrap active:scale-95 touch-manipulation transition-transform"
+              style={{
+                borderColor: 'var(--border-brass)',
+                backgroundColor: 'var(--bg-surface)',
+                color: phoneAccent,
+              }}
+            >
+              <ArrowRightLeft size={10} />
+              <span>内置手机</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowSource((v) => !v)}
+              title={showSource ? '返回小手机' : '查看源码'}
+              aria-label={showSource ? '返回小手机' : '查看源码'}
+              className="min-w-[30px] min-h-[30px] flex items-center justify-center rounded-xl cursor-pointer hover:opacity-80 active:scale-95 touch-manipulation"
+              style={{ color: showSource ? phoneAccent : 'var(--fg-muted)' }}
+            >
+              {showSource ? <Eye size={14} /> : <Code2 size={14} />}
+            </button>
+
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="收起小手机"
+              className="min-w-[32px] min-h-[32px] flex items-center justify-center rounded-xl cursor-pointer hover:opacity-80 active:scale-95 touch-manipulation"
+              style={{ color: 'var(--fg-muted)' }}
+            >
+              <X size={16} />
+            </button>
+          </div>
+        </div>
+
+        {/* 独立小手机原生舞台：手机端全屏沉浸，桌面端留出足够拖拽与光影空间 */}
+        <div className="relative z-10 flex-1 min-h-0 w-full flex flex-col">
+          {showSource ? (
+            <div className="flex-1 min-h-0 w-full max-w-4xl mx-auto p-3 sm:p-5 flex flex-col">
+              {renderBodyContent()}
+            </div>
+          ) : (
+            renderBodyContent()
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // HTML 标签型内嵌小手机面板（如对话里的 <wechat> / <sms> / <forum>）仍使用统一机身外壳
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:justify-end p-2 sm:p-5 pointer-events-none">
-      {/* 手机端点击空白收起遮罩 */}
       <div
         className="sm:hidden fixed inset-0 bg-black/45 pointer-events-auto"
         onClick={onClose}
       />
 
-      {/* 与夜游内置小手机保持统一的拟真机身外壳，直接承载角色卡自带小手机界面 */}
       <div
         id="nocturne_mini_phone"
         role="dialog"
@@ -95,7 +360,6 @@ export function EmbeddedPhoneModal({
               : '0 24px 60px rgba(0,0,0,0.42)',
         }}
       >
-        {/* 顶部状态栏与灵动岛 */}
         <div
           className="relative z-10 px-5 pt-2.5 pb-1.5 flex items-center justify-between text-[10px] font-mono-code tabular-nums shrink-0 backdrop-blur-md"
           style={{
@@ -115,7 +379,6 @@ export function EmbeddedPhoneModal({
           </div>
         </div>
 
-        {/* 顶部标题与模式切换栏 */}
         <div
           className="nocturne-phone-header relative z-10 px-2.5 sm:px-3 py-1.5 sm:py-2 border-b flex items-center justify-between gap-2 shrink-0 backdrop-blur-md"
           style={{
@@ -199,7 +462,6 @@ export function EmbeddedPhoneModal({
           </div>
         </div>
 
-        {/* 当角色卡同时包含多个内嵌手机界面（如最新消息、朋友圈、开场白、插件模板）时提供快捷切换栏 */}
         {panels.length > 1 && (
           <div
             className="relative z-10 px-2.5 py-1.5 border-b flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0"
@@ -233,26 +495,15 @@ export function EmbeddedPhoneModal({
           </div>
         )}
 
-        {/* 主屏幕内容区：直接全高承载角色卡小手机，隔离安全运行 */}
         <div
           className="relative z-10 flex-1 min-h-0 flex flex-col overflow-y-auto overscroll-contain px-2 py-2"
           style={{
             WebkitOverflowScrolling: 'touch',
           }}
         >
-          <SandboxedPanel
-            key={activePanel.id}
-            content={activePanel.html}
-            kind="html"
-            theme={styleConfig.theme}
-            fillParent
-            hideBanner
-            externalShowSource={showSource}
-            externalInteractiveMode={interactiveMode}
-          />
+          {renderBodyContent()}
         </div>
 
-        {/* 底部手势横条 */}
         <div
           className="relative z-10 py-1.5 flex justify-center shrink-0"
           style={{

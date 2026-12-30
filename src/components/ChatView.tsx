@@ -1577,7 +1577,7 @@ export function ChatView({
             onClick={() => setPhoneOpen((v) => !v)}
             title={
               embeddedPhone.hasEmbeddedPhone
-                ? `已识别角色卡自带小手机（${embeddedPhone.panels.length} 个界面），点击直接打开`
+                ? `已识别角色卡自带小手机（${embeddedPhone.primaryPanel?.title || `${embeddedPhone.panels.length} 个界面`}），点击直接打开`
                 : character.phoneDetection && character.phoneDetection.mode !== 'none'
                 ? `${character.phoneDetection.summary}（点击打开内置小手机）`
                 : '打开小手机（线上聊天，与线下剧情互通）'
@@ -3404,10 +3404,21 @@ export function ChatView({
           <EmbeddedPhoneModal
             open={phoneOpen}
             onClose={() => setPhoneOpen(false)}
+            characterId={character.id}
             characterName={character.name}
             panels={embeddedPhone.panels}
             initialPanelId={embeddedPhoneInitialId}
             styleConfig={styleConfig}
+            bridgeContext={{
+              characterName: character.name,
+              characterAvatar: character.avatarUrl,
+              userName,
+              messages: activeBranch.messages.map((m) => ({
+                id: m.id,
+                role: m.role,
+                content: m.content,
+              })),
+            }}
             onSwitchToBuiltin={() => setPhoneModeOverride('builtin')}
           />
         ) : (

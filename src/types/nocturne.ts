@@ -68,6 +68,10 @@ export interface EmbeddedPhonePluginRecord {
   title: string;
   html: string;
   source: 'extension' | 'tavern-helper';
+  kind?: 'html' | 'script';
+  scriptKey?: string;
+  sizeBytes?: number;
+  buttonNames?: string[];
 }
 
 export interface CharacterCard {

@@ -14,6 +14,7 @@ export interface TavernImportResult {
   alternateGreetings: string[];
   worldbookBook?: WorldbookBook;
   worldbookEntries: WorldbookEntry[];
+  pendingPluginScripts?: Record<string, string>;
   formatLabel: string;
 }
 
@@ -311,36 +312,152 @@ function extractTavernRegexRules(data: Record<string, unknown>): RegexRule[] {
 }
 
 const PHONE_EXT_KEY_RE = /(?:phone|mobile|wechat|sms|tavern_helper|js_slash_runner|mini_?app|widget|ui)/i;
+const PHONE_SCRIPT_NAME_RE = /(?:小手机|手机|phone|wechat|微信|通讯录?|终端|terminal|桌面|mini-?app|eva|诺玛)/i;
+const NON_PHONE_SCRIPT_NAME_RE = /^(?:mvu|zod|schema|var|variable|magvarupdate|regex|beautify)$/i;
 const EXT_HTML_MARKUP_RE = /<(?:div|section|style|script|table|svg|details|article|main|header|nav)\b/i;
+const STANDALONE_JS_UI_RE = /(?:attachShadow|createElement\s*\(|innerHTML|insertAdjacentHTML|appendChild|shadowRoot)/;
+const STANDALONE_JS_PHONE_RE =
+  /(?:phone|小手机|手机|dp-orb|dp-phone|contacts|messages|forum|dock|app-registry|LongzuWhitePhone|EVA|诺玛|tabbar|homescreen|wechat|sms)/i;
+const INLINE_PLUGIN_SIZE_LIMIT = 120_000;
+
+/** 判断一段酒馆 tavern_helper 纯 JS 脚本是否是自带独立小手机应用（而非 mvu/ZOD 变量同步或外链加载器） */
+function isStandalonePhoneScript(name: string, code: string): boolean {
+  const trimmed = code.trim();
+  if (trimmed.length < 240) return false;
+  // 排除纯 ES import 外链加载器（例如 mvu）和纯 Zod schema 注册脚本
+  if (/^\s*import\s+['"]https?:\/\//i.test(trimmed) && !STANDALONE_JS_UI_RE.test(trimmed)) {
+    return false;
+  }
+  if (/registerMvuSchema\s*\(/.test(trimmed) && !STANDALONE_JS_UI_RE.test(trimmed)) {
+    return false;
+  }
+  // 排除纯顶级 ES 模块且无 DOM 构建的脚本
+  if (/(?:^|\n|;)\s*export\s+(?:default|const|function|class)\b/.test(trimmed) && !STANDALONE_JS_UI_RE.test(trimmed)) {
+    return false;
+  }
+
+  const trimmedName = name.trim();
+  const hasUi = STANDALONE_JS_UI_RE.test(trimmed);
+  if (!hasUi) return false;
+
+  if (PHONE_SCRIPT_NAME_RE.test(trimmedName)) {
+    return true;
+  }
+  if (NON_PHONE_SCRIPT_NAME_RE.test(trimmedName)) {
+    return false;
+  }
+  // 若脚本名字未明确写“小手机”，仅在体积较大且包含明确手机/应用界面特征时识别
+  if (trimmed.length >= 2000 && STANDALONE_JS_PHONE_RE.test(trimmed)) {
+    return true;
+  }
+  return false;
+}
+
+function extractButtonNames(itemRec: Record<string, unknown>): string[] {
+  const btnObj = itemRec.button;
+  if (!btnObj || typeof btnObj !== 'object' || Array.isArray(btnObj)) return [];
+  const rawButtons = (btnObj as Record<string, unknown>).buttons;
+  if (!Array.isArray(rawButtons)) return [];
+  return rawButtons
+    .map((b) => (b && typeof b === 'object' ? asText((b as Record<string, unknown>).name) : ''))
+    .filter(Boolean)
+    .slice(0, 8);
+}
 
 /**
- * 从酒馆角色卡 data.extensions（如 tavern_helper、phone、mini_phone、little_phone 等）
- * 提取可独立渲染的内嵌小手机 HTML/CSS/JS 插件面板。
+ * 从酒馆角色卡 data.extensions（如 tavern_helper、phone、mini_phone、js_slash_runner 等）
+ * 提取可独立运行的角色卡自带小手机插件（同时支持纯 JS 独立小手机脚本与 HTML/CSS/JS 小手机面板）。
  */
-function extractTavernEmbeddedPhones(data: Record<string, unknown>): EmbeddedPhonePluginRecord[] {
+function extractTavernEmbeddedPhones(data: Record<string, unknown>): {
+  plugins: EmbeddedPhonePluginRecord[];
+  pendingScripts: Record<string, string>;
+} {
   const ext = data.extensions;
-  if (!ext || typeof ext !== 'object' || Array.isArray(ext)) return [];
+  if (!ext || typeof ext !== 'object' || Array.isArray(ext)) {
+    return { plugins: [], pendingScripts: {} };
+  }
 
   const extRec = ext as Record<string, unknown>;
   const results: EmbeddedPhonePluginRecord[] = [];
+  const pendingScripts: Record<string, string> = {};
   const seen = new Set<string>();
 
-  const pushCandidate = (
+  const pushHtmlCandidate = (
     title: string,
     rawHtml: string,
-    source: EmbeddedPhonePluginRecord['source']
+    source: EmbeddedPhonePluginRecord['source'],
+    buttonNames?: string[]
   ) => {
     const html = rawHtml.trim();
     if (html.length < 120 || !EXT_HTML_MARKUP_RE.test(html)) return;
-    const key = `${html.length}:${html.slice(0, 120)}`;
+    const key = `html:${html.length}:${html.slice(0, 120)}`;
     if (seen.has(key)) return;
     seen.add(key);
-    results.push({
-      id: generateId('ephone'),
-      title: (title || '角色卡小手机').slice(0, 28),
-      html,
-      source,
-    });
+    const id = generateId('ephone');
+    const sizeBytes = html.length;
+    if (sizeBytes >= INLINE_PLUGIN_SIZE_LIMIT) {
+      const scriptKey = `${id}_html`;
+      pendingScripts[scriptKey] = html;
+      results.push({
+        id,
+        title: (title || '角色卡小手机').slice(0, 32),
+        html: '',
+        source,
+        kind: 'html',
+        scriptKey,
+        sizeBytes,
+        ...(buttonNames && buttonNames.length > 0 ? { buttonNames } : {}),
+      });
+    } else {
+      results.push({
+        id,
+        title: (title || '角色卡小手机').slice(0, 32),
+        html,
+        source,
+        kind: 'html',
+        sizeBytes,
+        ...(buttonNames && buttonNames.length > 0 ? { buttonNames } : {}),
+      });
+    }
+  };
+
+  const pushScriptCandidate = (
+    title: string,
+    rawCode: string,
+    source: EmbeddedPhonePluginRecord['source'],
+    buttonNames?: string[]
+  ) => {
+    const code = rawCode.trim();
+    if (!isStandalonePhoneScript(title, code)) return;
+    const key = `script:${code.length}:${code.slice(0, 120)}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    const id = generateId('ephone');
+    const sizeBytes = code.length;
+    if (sizeBytes >= INLINE_PLUGIN_SIZE_LIMIT) {
+      const scriptKey = `${id}_js`;
+      pendingScripts[scriptKey] = code;
+      results.push({
+        id,
+        title: (title || '角色卡小手机').slice(0, 32),
+        html: '',
+        source,
+        kind: 'script',
+        scriptKey,
+        sizeBytes,
+        ...(buttonNames && buttonNames.length > 0 ? { buttonNames } : {}),
+      });
+    } else {
+      results.push({
+        id,
+        title: (title || '角色卡小手机').slice(0, 32),
+        html: code,
+        source,
+        kind: 'script',
+        sizeBytes,
+        ...(buttonNames && buttonNames.length > 0 ? { buttonNames } : {}),
+      });
+    }
   };
 
   const inspectValue = (
@@ -351,32 +468,50 @@ function extractTavernEmbeddedPhones(data: Record<string, unknown>): EmbeddedPho
   ) => {
     if (depth > 4 || val == null) return;
     if (typeof val === 'string') {
-      pushCandidate(hintTitle, val, source);
+      if (EXT_HTML_MARKUP_RE.test(val) && !val.trimStart().startsWith("'use strict'")) {
+        pushHtmlCandidate(hintTitle, val, source);
+      } else {
+        pushScriptCandidate(hintTitle, val, source);
+      }
       return;
     }
     if (Array.isArray(val)) {
       for (const item of val) {
         if (item && typeof item === 'object' && !Array.isArray(item)) {
           const itemRec = item as Record<string, unknown>;
+          // 跳过被作者明确禁用的脚本
+          if (itemRec.enabled === false || itemRec.disabled === true) continue;
           const itemTitle =
             asText(itemRec.name) ||
             asText(itemRec.title) ||
             asText(itemRec.scriptName) ||
             hintTitle;
-          // 优先检查常见 HTML/模板字段
-          const htmlCandidate =
-            asText(itemRec.html) ||
+          const itemType = asText(itemRec.type).toLowerCase();
+          const buttonNames = extractButtonNames(itemRec);
+
+          const rawContent =
             asText(itemRec.content) ||
+            asText(itemRec.code) ||
+            asText(itemRec.script);
+          const rawHtml =
+            asText(itemRec.html) ||
             asText(itemRec.template) ||
             asText(itemRec.ui) ||
             asText(itemRec.markup);
-          if (htmlCandidate) {
-            pushCandidate(itemTitle, htmlCandidate, source);
+
+          if (rawHtml && EXT_HTML_MARKUP_RE.test(rawHtml)) {
+            pushHtmlCandidate(itemTitle, rawHtml, source, buttonNames);
+          } else if (rawContent) {
+            if (itemType === 'script' || isStandalonePhoneScript(itemTitle, rawContent)) {
+              pushScriptCandidate(itemTitle, rawContent, source, buttonNames);
+            } else if (EXT_HTML_MARKUP_RE.test(rawContent)) {
+              pushHtmlCandidate(itemTitle, rawContent, source, buttonNames);
+            }
           } else {
             inspectValue(itemRec, itemTitle, source, depth + 1);
           }
         } else if (typeof item === 'string') {
-          pushCandidate(hintTitle, item, source);
+          inspectValue(item, hintTitle, source, depth + 1);
         }
       }
       return;
@@ -388,7 +523,12 @@ function extractTavernEmbeddedPhones(data: Record<string, unknown>): EmbeddedPho
           typeof v === 'string' &&
           (PHONE_EXT_KEY_RE.test(k) || /^(?:html|content|template|ui|markup|code)$/i.test(k))
         ) {
-          pushCandidate(asText(obj.name) || asText(obj.title) || k, v, source);
+          const title = asText(obj.name) || asText(obj.title) || k;
+          if (EXT_HTML_MARKUP_RE.test(v) && !v.trimStart().startsWith("'use strict'")) {
+            pushHtmlCandidate(title, v, source);
+          } else {
+            pushScriptCandidate(title, v, source);
+          }
         } else if (v && typeof v === 'object') {
           const nextTitle =
             asText((v as Record<string, unknown>).name) ||
@@ -409,7 +549,7 @@ function extractTavernEmbeddedPhones(data: Record<string, unknown>): EmbeddedPho
     inspectValue(value, key === 'tavern_helper' ? '角色卡扩展小手机' : key, source, 0);
   }
 
-  return results;
+  return { plugins: results, pendingScripts };
 }
 
 function extractCharacterBook(
@@ -626,7 +766,8 @@ function parseCardObject(
 
   const { book, entries } = extractCharacterBook(data, name, now);
   const regexRules = extractTavernRegexRules(data);
-  const embeddedPhonePlugins = extractTavernEmbeddedPhones(data);
+  const { plugins: embeddedPhonePlugins, pendingScripts: pendingPluginScripts } =
+    extractTavernEmbeddedPhones(data);
   const postHistory = asText(data.post_history_instructions);
 
   const tags = Array.isArray(data.tags)
@@ -694,6 +835,7 @@ function parseCardObject(
     alternateGreetings: allGreetings.length > 1 ? allGreetings : [],
     worldbookBook: book,
     worldbookEntries: entries,
+    ...(Object.keys(pendingPluginScripts).length > 0 ? { pendingPluginScripts } : {}),
     formatLabel,
   };
 }

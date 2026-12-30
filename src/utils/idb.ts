@@ -54,3 +54,115 @@ export async function idbSetDatabase<T>(value: T): Promise<boolean> {
     return false;
   }
 }
+
+const PLUGIN_SCRIPT_PREFIX = 'nocturne_phone_script:';
+
+export async function idbGetPluginScript(key: string): Promise<string | null> {
+  if (!key) return null;
+  try {
+    const db = await openDb();
+    return await new Promise<string | null>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const store = tx.objectStore(STORE_NAME);
+      const req = store.get(`${PLUGIN_SCRIPT_PREFIX}${key}`);
+      req.onsuccess = () => {
+        resolve(typeof req.result === 'string' ? req.result : null);
+      };
+      req.onerror = () => reject(req.error ?? new Error('IndexedDB script read failed'));
+      tx.oncomplete = () => db.close();
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function idbSetPluginScript(key: string, code: string): Promise<boolean> {
+  if (!key) return false;
+  try {
+    const db = await openDb();
+    return await new Promise<boolean>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      const req = store.put(code, `${PLUGIN_SCRIPT_PREFIX}${key}`);
+      req.onsuccess = () => resolve(true);
+      req.onerror = () => reject(req.error ?? new Error('IndexedDB script write failed'));
+      tx.oncomplete = () => db.close();
+    });
+  } catch {
+    return false;
+  }
+}
+
+export async function idbDeletePluginScript(key: string): Promise<boolean> {
+  if (!key) return false;
+  try {
+    const db = await openDb();
+    return await new Promise<boolean>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      const req = store.delete(`${PLUGIN_SCRIPT_PREFIX}${key}`);
+      req.onsuccess = () => resolve(true);
+      req.onerror = () => reject(req.error ?? new Error('IndexedDB script delete failed'));
+      tx.oncomplete = () => db.close();
+    });
+  } catch {
+    return false;
+  }
+}
+
+const PLUGIN_VARS_PREFIX = 'nocturne_phone_vars:';
+
+export async function idbGetPluginVars<T = Record<string, unknown>>(
+  key: string
+): Promise<T | null> {
+  if (!key) return null;
+  try {
+    const db = await openDb();
+    return await new Promise<T | null>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const store = tx.objectStore(STORE_NAME);
+      const req = store.get(`${PLUGIN_VARS_PREFIX}${key}`);
+      req.onsuccess = () => {
+        resolve(req.result && typeof req.result === 'object' ? (req.result as T) : null);
+      };
+      req.onerror = () => reject(req.error ?? new Error('IndexedDB plugin vars read failed'));
+      tx.oncomplete = () => db.close();
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function idbSetPluginVars<T>(key: string, vars: T): Promise<boolean> {
+  if (!key) return false;
+  try {
+    const db = await openDb();
+    return await new Promise<boolean>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      const req = store.put(vars, `${PLUGIN_VARS_PREFIX}${key}`);
+      req.onsuccess = () => resolve(true);
+      req.onerror = () => reject(req.error ?? new Error('IndexedDB plugin vars write failed'));
+      tx.oncomplete = () => db.close();
+    });
+  } catch {
+    return false;
+  }
+}
+
+export async function idbDeletePluginVars(key: string): Promise<boolean> {
+  if (!key) return false;
+  try {
+    const db = await openDb();
+    return await new Promise<boolean>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      const req = store.delete(`${PLUGIN_VARS_PREFIX}${key}`);
+      req.onsuccess = () => resolve(true);
+      req.onerror = () => reject(req.error ?? new Error('IndexedDB plugin vars delete failed'));
+      tx.oncomplete = () => db.close();
+    });
+  } catch {
+    return false;
+  }
+}

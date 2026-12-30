@@ -55,6 +55,7 @@ import {
   loadDatabaseFromIndexedDB,
   saveDatabaseToIndexedDB,
 } from './utils/storage';
+import { idbDeletePluginScript, idbDeletePluginVars, idbSetPluginScript } from './utils/idb';
 import type { TavernImportResult } from './utils/tavernImport';
 
 function ensureCharacterSession(
@@ -345,7 +346,18 @@ export default function App() {
   };
 
   const handleImportCharacterResult = (result: TavernImportResult) => {
-    const { card, alternateGreetings, worldbookBook, worldbookEntries } = result;
+    const {
+      card,
+      alternateGreetings,
+      worldbookBook,
+      worldbookEntries,
+      pendingPluginScripts,
+    } = result;
+    if (pendingPluginScripts) {
+      for (const [scriptKey, code] of Object.entries(pendingPluginScripts)) {
+        void idbSetPluginScript(scriptKey, code);
+      }
+    }
     const now = new Date().toISOString();
     setDb((prev) => {
       const nextBooks = worldbookBook
@@ -409,6 +421,13 @@ export default function App() {
   };
 
   const handleDeleteCharacter = (characterId: string) => {
+    const targetCard = db.characters.find((c) => c.id === characterId);
+    for (const plugin of targetCard?.embeddedPhonePlugins || []) {
+      if (plugin.scriptKey) {
+        void idbDeletePluginScript(plugin.scriptKey);
+      }
+      void idbDeletePluginVars(`${characterId}:${plugin.id}`);
+    }
     setDb((prev) => {
       const nextChars = prev.characters.filter((c) => c.id !== characterId);
       const nextSessions = { ...prev.sessions };

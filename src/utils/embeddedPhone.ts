@@ -5,28 +5,26 @@ import type {
 } from '../types/nocturne';
 import {
   applyRegexRules,
-  buildCharacterOpeningList,
   interpolateMacros,
   looksLikeHtmlFragment,
   parseRichMessage,
 } from './parser';
 
-export type EmbeddedPhoneSourceKind =
-  | 'latest-message'
-  | 'extension'
-  | 'opening'
-  | 'regex-template';
+export type EmbeddedPhoneSourceKind = 'extension' | 'latest-message';
 
 export interface EmbeddedPhonePanel {
   id: string;
   title: string;
   subtitle: string;
   tag: string;
+  kind: 'html' | 'script';
   source: EmbeddedPhoneSourceKind;
   html: string;
+  scriptKey?: string;
+  sizeBytes?: number;
+  buttonNames?: string[];
   isInteractive: boolean;
   messageId?: string;
-  ruleName?: string;
 }
 
 export interface EmbeddedPhoneExtractionResult {
@@ -35,8 +33,16 @@ export interface EmbeddedPhoneExtractionResult {
   primaryPanel: EmbeddedPhonePanel | null;
 }
 
-const STRONG_PHONE_KEYWORDS_RE =
-  /(?:小手机|手机界面|手机系统|微信|短信|通讯录|联系人|朋友圈|动态|论坛|微博|树洞|备忘录|钱包|账单|余额|外卖|商城|日程|相册|电话|通话|私信|群聊|wechat|sms|phone|iphone|android|mini-?phone|mobile-?ui|tab-?bar|status-?bar|home-?screen|app-?grid|app-?icon|app-?dock|dock-?bar|moments?|forum|weibo|wallet|messenger|telegram|discord|line-?app|qq-?app|chat-?app|nav-?bar|bottom-?nav|switch-?tab|open-?app|show-?page|page-?container|screen-?container)/i;
+const EXPLICIT_PHONE_TAGS = new Set([
+  'phone',
+  'wechat',
+  'qq',
+  'sms',
+  'moments',
+  'moment',
+  'forum',
+  'weibo',
+]);
 
 const INTERACTIVE_MARKUP_RE =
   /<script(?![^>]*\bsrc\s*=)[^>]*>[\s\S]+?<\/script>|\son(?:click|change|input)\s*=|<input\b[^>]*type\s*=\s*['"]?(?:radio|checkbox)['"]?/i;
@@ -50,104 +56,46 @@ const PHONE_TAG_LABELS: Record<string, string> = {
   moment: '朋友圈',
   forum: '论坛 / 社区',
   weibo: '微博 / 热搜',
-  diary: '日记 / 备忘',
-  memo: '备忘录',
-  status: '状态面板',
-  statusbox: '状态面板',
-  hud: '状态面板',
 };
 
 const SOURCE_LABELS: Record<EmbeddedPhoneSourceKind, string> = {
-  'latest-message': '来自最新对话',
-  extension: '来自角色卡插件',
-  opening: '来自开场白',
-  'regex-template': '来自正则模板',
+  extension: '角色卡自带独立小手机',
+  'latest-message': '来自对话中的手机消息界面',
 };
 
-/** 仅允许包含真实 HTML/SVG/CSS/脚本片段的内容进入小手机沙盒 */
+/** 仅允许包含真实 HTML/SVG/CSS/脚本片段的内容进入 HTML 小手机沙盒 */
 function hasSubstantialMarkup(html: string): boolean {
   const trimmed = html.trim();
   if (trimmed.length < 40) return false;
   return looksLikeHtmlFragment(trimmed) || /<svg[\s>]/i.test(trimmed);
 }
 
-/** 检测一段未显式包裹在 <phone> 标签中的 HTML 是否像是角色卡内置小手机 UI */
-function looksLikePhoneHtmlPanel(html: string, contextName = ''): boolean {
-  const trimmed = html.trim();
-  if (!hasSubstantialMarkup(trimmed)) return false;
-
-  const hasInteractive = INTERACTIVE_MARKUP_RE.test(trimmed);
-  const hasStyleBlock = /<style\b[^>]*>[\s\S]*?<\/style>/i.test(trimmed);
-  const combined = `${contextName}\n${trimmed}`;
-  const hasPhoneKeyword = STRONG_PHONE_KEYWORDS_RE.test(combined);
-
-  // 带内联脚本或 radio/checkbox 页签且含手机/应用关键词或样式块 -> 高度可信
-  if (hasInteractive && (hasPhoneKeyword || (hasStyleBlock && trimmed.length >= 260))) {
-    return true;
-  }
-
-  // 纯 HTML/CSS 手机面板：需要明显长度 + 样式/结构 + 明确手机关键词
-  if (
-    hasPhoneKeyword &&
-    trimmed.length >= 220 &&
-    (hasStyleBlock ||
-      /<details\b/i.test(trimmed) ||
-      /(?:border-radius|box-shadow|grid-template|display\s*:\s*flex)/i.test(trimmed))
-  ) {
-    // 排除只有一两行样式修饰的普通台词框
-    const tagCount = (trimmed.match(/<(?:div|section|article|aside|nav|header|footer|button|label|input|details|table|li|tr)\b/gi) || []).length;
-    if (tagCount >= 4) return true;
-  }
-
-  return false;
-}
-
-/** 从一段 HTML 中提取可读标题（优先取 <title>、<h1>-<h3> 或 data-title，否则回退标签名） */
+/** 从一段 HTML 中提取可读标题（优先取 fallback / <title>，否则回退标签名） */
 function inferPanelTitle(tag: string, html: string, fallback?: string): string {
-  if (fallback && fallback.trim()) return fallback.trim().slice(0, 24);
+  if (fallback && fallback.trim()) return fallback.trim().slice(0, 28);
   const titleMatch = html.match(/<title\b[^>]*>([^<]{1,36})<\/title>/i);
-  if (titleMatch?.[1]?.trim()) return titleMatch[1].trim().slice(0, 24);
+  if (titleMatch?.[1]?.trim()) return titleMatch[1].trim().slice(0, 28);
   const mapped = PHONE_TAG_LABELS[tag.toLowerCase()];
   if (mapped) return mapped;
   return '角色卡小手机';
 }
 
-/**
- * 清理正则 replacement 模板中未替换的捕获组占位符，便于在无消息时作为静态模板预览。
- * 若模板几乎完全依赖 $1/$2 且缺乏自身 UI 结构，则返回空字符串避免展示空壳。
- */
-function sanitizeRegexTemplateForPreview(rawTemplate: string): string {
-  const cleaned = rawTemplate
-    .replaceAll('{{trim}}', '')
-    .replace(/\{\{match\}\}/g, '（剧情内容将同步于此）')
-    .replace(/\$(&|0|[1-9]\d?)/g, '');
-  const strippedText = cleaned
-    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '')
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
-    .replace(/<[^>]+>/g, '')
-    .replace(/\s+/g, '');
-  // 若剥离占位符和标签后仍带有自身界面文案或交互脚本，则认为可独立打开预览
-  if (strippedText.length >= 6 || INTERACTIVE_MARKUP_RE.test(cleaned)) {
-    return cleaned.trim();
-  }
-  return '';
-}
-
-function makePanelSignature(tag: string, html: string): string {
-  const normalized = html.replace(/\s+/g, ' ').trim();
+function makePanelSignature(kind: 'html' | 'script', tag: string, keyText: string): string {
+  const normalized = keyText.replace(/\s+/g, ' ').trim();
   const sample = normalized.slice(0, 140) + ':' + normalized.length;
-  return `${tag.toLowerCase()}::${sample}`;
+  return `${kind}::${tag.toLowerCase()}::${sample}`;
 }
 
 /**
- * 按优先级检测并提取当前角色卡真正可渲染的「内嵌小手机插件 / HTML 面板」：
- * 1. 最新对话回复中的 <phone>/<wechat>/<sms>/<moments>/<forum>/<status> 富交互面板或内嵌小手机 HTML
- * 2. 导入角色卡时从酒馆 extensions / tavern_helper 提取保存的内嵌小手机插件
- * 3. 开场白（含备选开场白与全局美化）中的内嵌小手机 UI
- * 4. 角色卡绑定 display 正则规则中的独立小手机 HTML/CSS/JS 模板
+ * 提取当前角色卡真正自带的独立小手机：
+ * 1. 角色卡导入时从酒馆 `extensions` / `tavern_helper.scripts` 提取的独立小手机应用
+ *    （例如《龙族remake》自带的「龙族小手机」，或其他角色卡的独立 JS/HTML 小手机插件）
+ * 2. 最新对话回复中显式包裹的 `<phone>/<wechat>/<qq>/<sms>/<moments>/<forum>/<weibo>` 富 UI 标签
  *
- * 仅当存在真正可渲染的内嵌小手机面板时，`hasEmbeddedPhone` 为 `true`，
- * 聊天页点击「小手机」会自动优先直接打开角色卡自带小手机；否则回退到夜游内置小手机。
+ * 注意：故意不再把角色卡的正文美化、欢迎页（如 `<longzu_welcome>`）、开场白（如 `<start>`）、
+ * 状态栏或变量更新正则强行塞进小手机——那些属于角色卡自身的主剧情体验，不应被挪进小手机。
+ * 若当前角色卡没有独立小手机插件，也没有显式手机消息标签，则返回 `hasEmbeddedPhone: false`，
+ * 自动使用夜游内置小手机。
  */
 export function extractEmbeddedPhonePanels(params: {
   character: CharacterCard;
@@ -163,17 +111,56 @@ export function extractEmbeddedPhonePanels(params: {
   const seenLiveTags = new Set<string>();
 
   const pushPanel = (panel: EmbeddedPhonePanel, dedupeByTag = false) => {
-    const html = panel.html.trim();
-    if (!html) return;
+    const keyText = panel.scriptKey ? `scriptKey:${panel.scriptKey}` : panel.html.trim();
+    if (!keyText) return;
     if (dedupeByTag && seenLiveTags.has(panel.tag.toLowerCase())) return;
-    const sig = makePanelSignature(panel.tag, html);
+    const sig = makePanelSignature(panel.kind, panel.tag, keyText);
     if (seenSignatures.has(sig)) return;
     seenSignatures.add(sig);
     if (dedupeByTag) seenLiveTags.add(panel.tag.toLowerCase());
-    panels.push({ ...panel, html });
+    panels.push(panel);
   };
 
-  // 1. 扫描最新 AI 回复（倒序，优先拿到最新状态的小手机界面）
+  // 1. 优先加载角色卡自带的独立小手机插件（tavern_helper.scripts / extensions.phone 等）
+  for (const extPlugin of character.embeddedPhonePlugins || []) {
+    const kind: 'html' | 'script' = extPlugin.kind === 'script' ? 'script' : 'html';
+    if (kind === 'script') {
+      if (!extPlugin.scriptKey && extPlugin.html.trim().length < 120) continue;
+      pushPanel({
+        id: `ext_${extPlugin.id}`,
+        title: (extPlugin.title || '角色卡小手机').slice(0, 28),
+        subtitle: SOURCE_LABELS.extension,
+        tag: 'phone',
+        kind: 'script',
+        source: 'extension',
+        html: extPlugin.scriptKey ? '' : extPlugin.html,
+        scriptKey: extPlugin.scriptKey,
+        sizeBytes: extPlugin.sizeBytes ?? extPlugin.html.length,
+        buttonNames: extPlugin.buttonNames,
+        isInteractive: true,
+      });
+    } else {
+      const htmlContent = extPlugin.scriptKey
+        ? ''
+        : interpolateMacros(extPlugin.html, userName, character.name);
+      if (!extPlugin.scriptKey && !hasSubstantialMarkup(htmlContent)) continue;
+      pushPanel({
+        id: `ext_${extPlugin.id}`,
+        title: inferPanelTitle('phone', htmlContent, extPlugin.title),
+        subtitle: '角色卡自带小手机界面',
+        tag: 'phone',
+        kind: 'html',
+        source: 'extension',
+        html: htmlContent,
+        scriptKey: extPlugin.scriptKey,
+        sizeBytes: extPlugin.sizeBytes ?? htmlContent.length,
+        buttonNames: extPlugin.buttonNames,
+        isInteractive: Boolean(extPlugin.scriptKey) || INTERACTIVE_MARKUP_RE.test(htmlContent),
+      });
+    }
+  }
+
+  // 2. 扫描最新 AI 回复中显式包裹的真实小手机标签（不含正文美化、开场白、欢迎页和变量更新）
   const assistantMessages = [...messages]
     .filter((m) => m.role === 'assistant' && m.content?.trim())
     .reverse()
@@ -186,152 +173,37 @@ export function extractEmbeddedPhonePanels(params: {
 
     for (let idx = 0; idx < segments.length; idx++) {
       const seg = segments[idx];
-      if (seg.type === 'phone') {
-        const isRich =
-          hasSubstantialMarkup(seg.content) || INTERACTIVE_MARKUP_RE.test(seg.content);
-        // 状态栏/非HTML纯文本短标签不强制替换内置小手机，除非它本身是富 UI 面板
-        const isPhoneTag = seg.tag !== 'status' && seg.tag !== 'statusbox' && seg.tag !== 'hud';
-        if (!isRich || (!isPhoneTag && !looksLikePhoneHtmlPanel(seg.content, seg.tag))) {
-          continue;
-        }
-        pushPanel(
-          {
-            id: `msg_${msg.id}_${idx}`,
-            title: inferPanelTitle(seg.tag, seg.content),
-            subtitle: SOURCE_LABELS['latest-message'],
-            tag: seg.tag,
-            source: 'latest-message',
-            html: seg.content,
-            isInteractive: INTERACTIVE_MARKUP_RE.test(seg.content),
-            messageId: msg.id,
-          },
-          true
-        );
-      } else if (seg.type === 'html' && looksLikePhoneHtmlPanel(seg.content)) {
-        pushPanel(
-          {
-            id: `msg_html_${msg.id}_${idx}`,
-            title: inferPanelTitle('phone', seg.content),
-            subtitle: SOURCE_LABELS['latest-message'],
-            tag: 'phone',
-            source: 'latest-message',
-            html: seg.content,
-            isInteractive: INTERACTIVE_MARKUP_RE.test(seg.content),
-            messageId: msg.id,
-          },
-          true
-        );
-      }
-    }
-  }
+      if (seg.type !== 'phone') continue;
+      const lowerTag = seg.tag.toLowerCase();
+      if (!EXPLICIT_PHONE_TAGS.has(lowerTag)) continue;
+      const isRich =
+        hasSubstantialMarkup(seg.content) || INTERACTIVE_MARKUP_RE.test(seg.content);
+      if (!isRich) continue;
 
-  // 2. 扫描角色卡导入时保存的扩展小手机插件（如 tavern_helper / extensions.phone）
-  for (const extPlugin of character.embeddedPhonePlugins || []) {
-    const interpolated = interpolateMacros(extPlugin.html, userName, character.name);
-    if (!hasSubstantialMarkup(interpolated)) continue;
-    pushPanel({
-      id: `ext_${extPlugin.id}`,
-      title: inferPanelTitle('phone', interpolated, extPlugin.title),
-      subtitle: SOURCE_LABELS.extension,
-      tag: 'phone',
-      source: 'extension',
-      html: interpolated,
-      isInteractive: INTERACTIVE_MARKUP_RE.test(interpolated),
-    });
-  }
-
-  // 3. 扫描角色卡开场白（含备选开场白）中内嵌的小手机插件
-  const openings = buildCharacterOpeningList(character);
-  for (let oIdx = 0; oIdx < openings.length; oIdx++) {
-    const rawOpening = openings[oIdx];
-    if (!rawOpening.trim()) continue;
-    const interpolated = interpolateMacros(rawOpening, userName, character.name);
-    const transformed = applyRegexRules(interpolated, combinedRules, 'display').output;
-    const segments = parseRichMessage(transformed);
-
-    for (let sIdx = 0; sIdx < segments.length; sIdx++) {
-      const seg = segments[sIdx];
-      if (seg.type === 'phone' && hasSubstantialMarkup(seg.content)) {
-        const isStatusOnly =
-          seg.tag === 'status' || seg.tag === 'statusbox' || seg.tag === 'hud';
-        if (isStatusOnly && !looksLikePhoneHtmlPanel(seg.content, seg.tag)) continue;
-        pushPanel({
-          id: `open_${oIdx}_${sIdx}`,
-          title: inferPanelTitle(seg.tag, seg.content),
-          subtitle:
-            openings.length > 1
-              ? `${SOURCE_LABELS.opening} #${oIdx + 1}`
-              : SOURCE_LABELS.opening,
-          tag: seg.tag,
-          source: 'opening',
+      pushPanel(
+        {
+          id: `msg_${msg.id}_${idx}`,
+          title: inferPanelTitle(lowerTag, seg.content),
+          subtitle: SOURCE_LABELS['latest-message'],
+          tag: lowerTag,
+          kind: 'html',
+          source: 'latest-message',
           html: seg.content,
           isInteractive: INTERACTIVE_MARKUP_RE.test(seg.content),
-        });
-      } else if (seg.type === 'html' && looksLikePhoneHtmlPanel(seg.content)) {
-        pushPanel({
-          id: `open_html_${oIdx}_${sIdx}`,
-          title: inferPanelTitle('phone', seg.content),
-          subtitle:
-            openings.length > 1
-              ? `${SOURCE_LABELS.opening} #${oIdx + 1}`
-              : SOURCE_LABELS.opening,
-          tag: 'phone',
-          source: 'opening',
-          html: seg.content,
-          isInteractive: INTERACTIVE_MARKUP_RE.test(seg.content),
-        });
-      }
+          messageId: msg.id,
+        },
+        true
+      );
     }
   }
 
-  // 4. 扫描角色卡绑定正则中的独立小手机模板（兜底：即使还没聊到触发消息，也能直接打开预览/操作）
-  for (const rule of character.regexRules || []) {
-    if (!rule.enabled || rule.scope !== 'display') continue;
-    const rawReplacement = rule.replacement || '';
-    if (!looksLikePhoneHtmlPanel(rawReplacement, `${rule.name} ${rule.pattern}`)) {
-      continue;
-    }
-    const interpolated = interpolateMacros(rawReplacement, userName, character.name);
-    const previewHtml = sanitizeRegexTemplateForPreview(interpolated);
-    if (!previewHtml) continue;
-
-    // 如果正则名字明确指向子界面，提取更贴切标签名
-    const lowerMeta = `${rule.name} ${rule.pattern}`.toLowerCase();
-    const inferredTag = /朋友圈|moment/.test(lowerMeta)
-      ? 'moments'
-      : /论坛|微博|forum|weibo/.test(lowerMeta)
-      ? 'forum'
-      : /微信|wechat/.test(lowerMeta)
-      ? 'wechat'
-      : /短信|sms/.test(lowerMeta)
-      ? 'sms'
-      : /备忘|日记|memo|diary/.test(lowerMeta)
-      ? 'memo'
-      : 'phone';
-
-    // 若最新消息已有同类型实时渲染面板，则不再重复展示空模板以免混淆
-    if (seenLiveTags.has(inferredTag)) continue;
-
-    pushPanel({
-      id: `regex_${rule.id}`,
-      title: inferPanelTitle(inferredTag, previewHtml, rule.name),
-      subtitle: SOURCE_LABELS['regex-template'],
-      tag: inferredTag,
-      source: 'regex-template',
-      html: previewHtml,
-      isInteractive: INTERACTIVE_MARKUP_RE.test(previewHtml),
-      ruleName: rule.name,
-    });
-  }
-
-  // 若某个最新消息已经包含完整交互式主手机面板，把它排在最前
+  // 独立插件小手机永远排在首位，其次为最新消息里的显式手机标签面板
   const sorted = [...panels].sort((a, b) => {
     const score = (p: EmbeddedPhonePanel) => {
       let s = 0;
-      if (p.source === 'latest-message') s += 400;
-      else if (p.source === 'extension') s += 300;
-      else if (p.source === 'opening') s += 200;
-      else s += 100;
+      if (p.source === 'extension') s += 500;
+      else s += 200;
+      if (p.kind === 'script') s += 120;
       if (p.tag === 'phone') s += 40;
       else if (p.tag === 'wechat' || p.tag === 'sms') s += 30;
       if (p.isInteractive) s += 20;
