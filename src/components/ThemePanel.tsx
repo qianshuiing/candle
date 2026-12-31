@@ -4,6 +4,8 @@ import {
   Code2,
   Copy,
   Download,
+  Eye,
+  EyeOff,
   FileCode2,
   Fingerprint,
   MessageSquare,
@@ -15,8 +17,14 @@ import {
   Upload,
 } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
+import silkPinkyHookUrl from '../assets/images/silk_pinky_hook_1798729431915.jpg';
 import { ASSET_URLS, createDefaultDatabase } from '../data/defaults';
-import type { GlobalCssScheme, GlobalStyleConfig, SplashCardStyle } from '../types/nocturne';
+import type {
+  GlobalCssScheme,
+  GlobalStyleConfig,
+  SplashCardStyle,
+  SplashPresetId,
+} from '../types/nocturne';
 import { scopeCustomCssToChat, scopeCustomCssToSplash } from '../utils/parser';
 import { downloadJsonFile } from '../utils/storage';
 import {
@@ -582,8 +590,7 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash, onOpenImageB
                       (s) =>
                         s.id !== CHRISTMAS_SCHEME_ID &&
                         s.id !== HALLOWEEN_SCHEME_ID &&
-                        s.id !== OCEAN_SCHEME_ID &&
-                        s.id !== 'gcss-dragon-remake-ink'
+                        s.id !== OCEAN_SCHEME_ID
                     ).length + 3
                   : 0;
               const isActiveTab = subTab === item.id;
@@ -659,6 +666,189 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash, onOpenImageB
               </button>
             )}
           </div>
+
+          {/* 单独区域：开屏动画（精巧手机 APP 图标大小，节省空间，支持切换创意与浏览） */}
+          {(() => {
+            const currentSplash: SplashPresetId = styleConfig.splashPreset || 'red-thread';
+            const splashOptions: Array<{
+              id: SplashPresetId;
+              name: string;
+              shortDesc: string;
+            }> = [
+              { id: 'red-thread', name: '红线玉手', shortDesc: '双生缠线 · 拉钩白蝶' },
+              { id: 'heart-bloom', name: '心花绽放', shortDesc: '空心生花 · 呼吸散瓣' },
+              { id: 'white-butterfly', name: '白蝶梦径', shortDesc: '极简光蝶 · 粉尘心迹' },
+              { id: 'none', name: '关闭开屏', shortDesc: '启动直达资料库' },
+            ];
+            const activeSplashMeta =
+              splashOptions.find((o) => o.id === currentSplash) || splashOptions[0];
+
+            return (
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-2 px-1">
+                  <div className="flex items-center gap-2">
+                    <Sparkles size={13} style={{ color: 'var(--brass)' }} />
+                    <span className="text-xs font-medium" style={{ color: 'var(--fg-secondary)' }}>
+                      开屏动画
+                    </span>
+                  </div>
+                  <span className="text-[11px]" style={{ color: 'var(--fg-muted)' }}>
+                    {activeSplashMeta.shortDesc}
+                  </span>
+                </div>
+
+                <div
+                  className="nocturne-panel rounded-2xl border p-3 sm:p-3.5 flex flex-col gap-3"
+                  style={{
+                    borderColor: 'var(--border-brass)',
+                    backgroundColor: 'var(--bg-surface)',
+                  }}
+                >
+                  <div className="flex items-center gap-3">
+                    {/* 手机 APP 图标大小的开屏缩略图 */}
+                    <button
+                      type="button"
+                      onClick={onReplaySplash}
+                      title="点击浏览开屏动画"
+                      aria-label="浏览开屏动画"
+                      className="w-14 h-14 rounded-2xl overflow-hidden border shrink-0 relative flex items-center justify-center cursor-pointer transition-transform duration-200 active:scale-95 hover:scale-[1.03]"
+                      style={{
+                        borderColor: 'rgba(220, 120, 148, 0.48)',
+                        background:
+                          currentSplash === 'none'
+                            ? 'var(--bg-elevated)'
+                            : 'radial-gradient(circle at 50% 45%, #3a1220 0%, #14060b 75%, #070205 100%)',
+                        boxShadow:
+                          currentSplash === 'none'
+                            ? 'none'
+                            : '0 6px 18px rgba(18, 4, 10, 0.34), inset 0 1px 0 rgba(255, 224, 232, 0.22)',
+                      }}
+                    >
+                      {currentSplash === 'red-thread' && (
+                        <img
+                          src={silkPinkyHookUrl}
+                          alt="红线玉手开屏图标"
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover scale-110 select-none"
+                        />
+                      )}
+                      {currentSplash === 'heart-bloom' && (
+                        <svg viewBox="0 0 48 48" className="w-10 h-10" aria-hidden="true">
+                          <path
+                            d="M24,16 C20,10 11,8 7,15 C3,22 8,31 24,41 C40,31 45,22 41,15 C37,8 28,10 24,16"
+                            fill="none"
+                            stroke="rgba(249,235,234,0.72)"
+                            strokeWidth="1.25"
+                            strokeLinecap="round"
+                          />
+                          <path
+                            d="M24,24 C29,19 35,15 41,10 M24,25 C18,29 12,33 7,38"
+                            fill="none"
+                            stroke="rgba(240,126,152,0.68)"
+                            strokeWidth="0.9"
+                            strokeLinecap="round"
+                          />
+                          <circle cx="24" cy="23.5" r="5.2" fill="#e8264c" opacity="0.94" />
+                          <circle cx="24" cy="23.5" r="2.2" fill="#ffe6ed" />
+                          <circle cx="35.5" cy="14" r="3.4" fill="#ff5478" opacity="0.9" />
+                          <circle cx="35.5" cy="14" r="1.3" fill="#fff0f4" />
+                          <circle cx="13" cy="32.5" r="3.0" fill="#c9183c" opacity="0.88" />
+                          <circle cx="13" cy="32.5" r="1.1" fill="#ffdbe6" />
+                          <circle cx="39.5" cy="18.5" r="1.7" fill="#ff9eb5" opacity="0.85" />
+                          <circle cx="17" cy="14" r="1.5" fill="#ffa8c0" opacity="0.8" />
+                        </svg>
+                      )}
+                      {currentSplash === 'white-butterfly' && (
+                        <svg viewBox="0 0 48 48" className="w-9 h-9" aria-hidden="true">
+                          <circle cx="24" cy="24" r="16" fill="rgba(255, 200, 220, 0.2)" />
+                          <path
+                            d="M24 23 C19 12, 8 10, 8 18 C8 25, 16 26, 23 25 Z M24 23 C29 12, 40 10, 40 18 C40 25, 32 26, 25 25 Z"
+                            fill="#fff9fb"
+                            opacity="0.95"
+                          />
+                          <path
+                            d="M24 25 C17 27, 13 33, 16 37 C19 40, 22 34, 23.5 27 Z M24 25 C31 27, 35 33, 32 37 C29 40, 26 34, 24.5 27 Z"
+                            fill="#ffeef4"
+                            opacity="0.86"
+                          />
+                          <circle cx="14" cy="14" r="1.4" fill="#ffa8c4" />
+                          <circle cx="34" cy="31" r="1.2" fill="#ffc2d6" />
+                          <circle cx="31" cy="13" r="1.0" fill="#ffe0eb" />
+                        </svg>
+                      )}
+                      {currentSplash === 'none' && (
+                        <EyeOff size={20} style={{ color: 'var(--fg-muted)' }} />
+                      )}
+                    </button>
+
+                    {/* 右侧精简信息与浏览按键 */}
+                    <div className="min-w-0 flex-1 flex items-center justify-between gap-2.5">
+                      <div className="min-w-0">
+                        <p
+                          className="text-sm font-semibold truncate"
+                          style={{ color: 'var(--fg-primary)' }}
+                        >
+                          {activeSplashMeta.name}
+                        </p>
+                        <p
+                          className="text-[11px] truncate mt-0.5"
+                          style={{ color: 'var(--fg-muted)' }}
+                        >
+                          {currentSplash === 'none'
+                            ? '已关闭自动开屏，点右侧仍可浏览'
+                            : '点击图标或按键预览效果'}
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={onReplaySplash}
+                        className="inline-flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-[36px] px-3.5 text-xs font-medium rounded-xl border shrink-0 cursor-pointer whitespace-nowrap transition-opacity hover:opacity-90 active:scale-[0.98]"
+                        style={{
+                          backgroundColor: 'var(--accent)',
+                          borderColor: 'var(--accent)',
+                          color: 'var(--accent-fg)',
+                        }}
+                      >
+                        <Eye size={13} />
+                        <span>浏览</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* 创意切换条（手机端 2x2，桌面端单行四选一） */}
+                  <div
+                    className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 rounded-xl border"
+                    style={{
+                      backgroundColor: 'var(--bg-elevated)',
+                      borderColor: 'var(--border-brass)',
+                    }}
+                  >
+                    {splashOptions.map((opt) => {
+                      const active = currentSplash === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => onChange({ splashPreset: opt.id })}
+                          className="min-h-[36px] sm:min-h-[32px] px-2 text-xs font-medium rounded-lg transition-all cursor-pointer whitespace-nowrap truncate"
+                          style={{
+                            backgroundColor: active ? 'var(--bg-surface)' : 'transparent',
+                            color: active ? 'var(--fg-primary)' : 'var(--fg-muted)',
+                            border: active
+                              ? '1px solid var(--accent)'
+                              : '1px solid transparent',
+                          }}
+                        >
+                          {opt.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* 精选内置美化包 */}
           <div className="flex flex-col gap-2.5">
@@ -1116,8 +1306,7 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash, onOpenImageB
                       (s) =>
                         s.id !== CHRISTMAS_SCHEME_ID &&
                         s.id !== HALLOWEEN_SCHEME_ID &&
-                        s.id !== OCEAN_SCHEME_ID &&
-                        s.id !== 'gcss-dragon-remake-ink'
+                        s.id !== OCEAN_SCHEME_ID
                     ).length
                   }
                   ）
@@ -1146,8 +1335,7 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash, onOpenImageB
                 (s) =>
                   s.id !== CHRISTMAS_SCHEME_ID &&
                   s.id !== HALLOWEEN_SCHEME_ID &&
-                  s.id !== OCEAN_SCHEME_ID &&
-                  s.id !== 'gcss-dragon-remake-ink'
+                  s.id !== OCEAN_SCHEME_ID
               );
               if (userPacks.length === 0) {
                 return (
@@ -1626,54 +1814,58 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash, onOpenImageB
             onChange={(e) => void handleImportCssFile(e)}
           />
 
-          {/* 顶部操作栏 */}
-          <div className="nocturne-panel rounded-xl p-4 sm:p-5 flex flex-col gap-3">
-            <div className="flex flex-wrap items-center justify-between gap-2.5">
-              <div>
+          {/* 顶部操作栏（优化手机端按钮对比度、排版与触控尺寸） */}
+          <div className="nocturne-panel rounded-xl p-4 sm:p-5 flex flex-col gap-3.5">
+            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+              <div className="min-w-0">
                 <h2
                   className="font-display text-sm sm:text-base font-semibold"
                   style={{ color: 'var(--fg-primary)' }}
                 >
                   全局 CSS 美化管理
                 </h2>
-                <p className="text-xs mt-0.5" style={{ color: 'var(--fg-muted)' }}>
+                <p className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
                   默认保留原始风格。可直接导入外部写好的 .css 或 .json 方案，保存后一键切换并实时生效（仅作用于主界面，不影响功能逻辑）。
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 shrink-0 w-full lg:w-auto">
                 <button
                   type="button"
                   onClick={() => importCssInputRef.current?.click()}
-                  className="nocturne-btn inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg cursor-pointer"
-                  style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
+                  className="inline-flex items-center justify-center gap-1.5 min-h-[42px] sm:min-h-[36px] px-3.5 py-2 sm:py-1.5 text-xs font-semibold rounded-xl sm:rounded-lg border cursor-pointer whitespace-nowrap shadow-sm transition-opacity hover:opacity-90 active:scale-[0.98]"
+                  style={{
+                    backgroundColor: 'var(--accent)',
+                    borderColor: 'var(--accent)',
+                    color: 'var(--accent-fg)',
+                  }}
                 >
-                  <Upload size={13} />
+                  <Upload size={14} className="shrink-0" />
                   <span>导入文件</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setPasteOpen((v) => !v)}
-                  className="nocturne-btn inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 min-h-[42px] sm:min-h-[36px] px-3.5 py-2 sm:py-1.5 text-xs font-medium rounded-xl sm:rounded-lg border cursor-pointer whitespace-nowrap transition-colors active:scale-[0.98]"
                   style={{
                     borderColor: pasteOpen ? 'var(--accent)' : 'var(--border-brass)',
                     backgroundColor: pasteOpen ? 'var(--brass-glow)' : 'var(--bg-elevated)',
-                    color: pasteOpen ? 'var(--accent)' : 'var(--fg-primary)',
+                    color: 'var(--fg-primary)',
                   }}
                 >
-                  <Code2 size={13} />
+                  <Code2 size={14} className="shrink-0" />
                   <span>粘贴导入</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => handleCreateScheme('', '自定义全局美化')}
-                  className="nocturne-btn inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 min-h-[42px] sm:min-h-[36px] px-3.5 py-2 sm:py-1.5 text-xs font-medium rounded-xl sm:rounded-lg border cursor-pointer whitespace-nowrap transition-colors active:scale-[0.98]"
                   style={{
                     borderColor: 'var(--border-brass)',
                     backgroundColor: 'var(--bg-elevated)',
-                    color: 'var(--fg-secondary)',
+                    color: 'var(--fg-primary)',
                   }}
                 >
-                  <Plus size={13} />
+                  <Plus size={14} className="shrink-0" />
                   <span>新建空白</span>
                 </button>
                 <button
@@ -1683,14 +1875,14 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash, onOpenImageB
                     showGlobalNotice('已恢复原始风格');
                   }}
                   disabled={!activeSchemeId}
-                  className="nocturne-btn inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                  className="inline-flex items-center justify-center gap-1.5 min-h-[42px] sm:min-h-[36px] px-3.5 py-2 sm:py-1.5 text-xs font-medium rounded-xl sm:rounded-lg border cursor-pointer whitespace-nowrap transition-colors active:scale-[0.98] disabled:opacity-65 disabled:cursor-not-allowed"
                   style={{
-                    borderColor: 'var(--border-brass)',
-                    backgroundColor: 'var(--bg-surface)',
-                    color: 'var(--brass)',
+                    borderColor: activeSchemeId ? 'var(--brass)' : 'var(--border-brass)',
+                    backgroundColor: 'var(--bg-elevated)',
+                    color: activeSchemeId ? 'var(--fg-primary)' : 'var(--fg-muted)',
                   }}
                 >
-                  <RotateCcw size={13} />
+                  <RotateCcw size={14} className="shrink-0" />
                   <span>恢复原始风格</span>
                 </button>
               </div>
@@ -1718,40 +1910,50 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash, onOpenImageB
                   backgroundColor: 'var(--bg-surface)',
                 }}
               >
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2">
                   <input
                     type="text"
                     value={pasteName}
                     onChange={(e) => setPasteName(e.target.value)}
                     placeholder="方案名称（例如：深夜玻璃风）"
-                    className="flex-1 min-w-[180px] px-3 py-1.5 text-xs rounded-lg border outline-none"
+                    className="flex-1 min-w-0 min-h-[40px] sm:min-h-[34px] px-3 py-2 sm:py-1.5 text-xs rounded-xl sm:rounded-lg border outline-none"
                     style={{
                       backgroundColor: 'var(--bg-input)',
                       borderColor: 'var(--border-brass)',
                       color: 'var(--fg-primary)',
                     }}
                   />
-                  <button
-                    type="button"
-                    onClick={handleApplyPastedScheme}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-lg cursor-pointer"
-                    style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
-                  >
-                    <Check size={12} />
-                    <span>保存并应用</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPasteOpen(false);
-                      setPasteCode('');
-                      setPasteName('');
-                    }}
-                    className="px-2.5 py-1.5 text-xs rounded-lg border cursor-pointer"
-                    style={{ borderColor: 'var(--border-brass)', color: 'var(--fg-muted)' }}
-                  >
-                    取消
-                  </button>
+                  <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={handleApplyPastedScheme}
+                      className="inline-flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-[34px] px-3.5 py-2 sm:py-1.5 text-xs font-semibold rounded-xl sm:rounded-lg border cursor-pointer whitespace-nowrap"
+                      style={{
+                        backgroundColor: 'var(--accent)',
+                        borderColor: 'var(--accent)',
+                        color: 'var(--accent-fg)',
+                      }}
+                    >
+                      <Check size={13} />
+                      <span>保存并应用</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPasteOpen(false);
+                        setPasteCode('');
+                        setPasteName('');
+                      }}
+                      className="inline-flex items-center justify-center min-h-[40px] sm:min-h-[34px] px-3 py-2 sm:py-1.5 text-xs font-medium rounded-xl sm:rounded-lg border cursor-pointer whitespace-nowrap"
+                      style={{
+                        borderColor: 'var(--border-brass)',
+                        backgroundColor: 'var(--bg-elevated)',
+                        color: 'var(--fg-primary)',
+                      }}
+                    >
+                      取消
+                    </button>
+                  </div>
                 </div>
                 <textarea
                   rows={6}
@@ -1859,20 +2061,20 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash, onOpenImageB
                 </div>
               ) : (
                 <>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
                     <input
                       type="text"
                       value={activeScheme.name}
                       onChange={(e) => handleUpdateActiveScheme({ name: e.target.value })}
                       placeholder="输入方案名称"
-                      className="flex-1 min-w-[160px] px-3 py-1.5 text-xs rounded-lg border outline-none"
+                      className="flex-1 min-w-0 min-h-[40px] sm:min-h-[34px] px-3 py-2 sm:py-1.5 text-xs rounded-xl sm:rounded-lg border outline-none"
                       style={{
                         backgroundColor: 'var(--bg-input)',
                         borderColor: 'var(--border-brass)',
                         color: 'var(--fg-primary)',
                       }}
                     />
-                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-1.5 shrink-0">
                       <button
                         type="button"
                         onClick={() => {
@@ -1880,10 +2082,14 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash, onOpenImageB
                           downloadCssText(`${safeName}.css`, activeScheme.css || '');
                           showGlobalNotice('已导出 .css 文件');
                         }}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] rounded-lg border cursor-pointer"
-                        style={{ borderColor: 'var(--border-brass)', color: 'var(--fg-secondary)' }}
+                        className="inline-flex items-center justify-center gap-1.5 min-h-[38px] sm:min-h-[32px] px-3 py-1.5 text-xs sm:text-[11px] font-medium rounded-xl sm:rounded-lg border cursor-pointer whitespace-nowrap"
+                        style={{
+                          borderColor: 'var(--border-brass)',
+                          backgroundColor: 'var(--bg-elevated)',
+                          color: 'var(--fg-primary)',
+                        }}
                       >
-                        <Download size={11} />
+                        <Download size={12} />
                         <span>导出 CSS</span>
                       </button>
                       <button
@@ -1893,19 +2099,27 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash, onOpenImageB
                           downloadJsonFile(`${safeName}.json`, activeScheme);
                           showGlobalNotice('已导出 .json 方案');
                         }}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] rounded-lg border cursor-pointer"
-                        style={{ borderColor: 'var(--border-brass)', color: 'var(--fg-secondary)' }}
+                        className="inline-flex items-center justify-center gap-1.5 min-h-[38px] sm:min-h-[32px] px-3 py-1.5 text-xs sm:text-[11px] font-medium rounded-xl sm:rounded-lg border cursor-pointer whitespace-nowrap"
+                        style={{
+                          borderColor: 'var(--border-brass)',
+                          backgroundColor: 'var(--bg-elevated)',
+                          color: 'var(--fg-primary)',
+                        }}
                       >
-                        <Download size={11} />
+                        <Download size={12} />
                         <span>导出 JSON</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => handleDuplicateScheme(activeScheme)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] rounded-lg border cursor-pointer"
-                        style={{ borderColor: 'var(--border-brass)', color: 'var(--fg-secondary)' }}
+                        className="inline-flex items-center justify-center gap-1.5 min-h-[38px] sm:min-h-[32px] px-3 py-1.5 text-xs sm:text-[11px] font-medium rounded-xl sm:rounded-lg border cursor-pointer whitespace-nowrap"
+                        style={{
+                          borderColor: 'var(--border-brass)',
+                          backgroundColor: 'var(--bg-elevated)',
+                          color: 'var(--fg-primary)',
+                        }}
                       >
-                        <Copy size={11} />
+                        <Copy size={12} />
                         <span>复制</span>
                       </button>
                       <button
@@ -1914,10 +2128,14 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash, onOpenImageB
                           handleDeleteScheme(activeScheme.id);
                           showGlobalNotice(`已删除「${activeScheme.name}」`);
                         }}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] rounded-lg border cursor-pointer"
-                        style={{ borderColor: 'var(--border-brass)', color: 'var(--danger)' }}
+                        className="inline-flex items-center justify-center gap-1.5 min-h-[38px] sm:min-h-[32px] px-3 py-1.5 text-xs sm:text-[11px] font-medium rounded-xl sm:rounded-lg border cursor-pointer whitespace-nowrap"
+                        style={{
+                          borderColor: 'rgba(218, 78, 96, 0.45)',
+                          backgroundColor: 'var(--bg-elevated)',
+                          color: 'var(--danger)',
+                        }}
                       >
-                        <Trash2 size={11} />
+                        <Trash2 size={12} />
                         <span>删除</span>
                       </button>
                     </div>

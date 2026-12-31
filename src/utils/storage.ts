@@ -398,6 +398,14 @@ function mergeWithDefaults(
       } else {
         mergedStyle.avatarFrameBinding = undefined;
       }
+      if (Array.isArray(mergedStyle.globalCssSchemes)) {
+        mergedStyle.globalCssSchemes = mergedStyle.globalCssSchemes.filter(
+          (s) => s && s.id !== 'gcss-dragon-remake-ink'
+        );
+      }
+      if (mergedStyle.activeGlobalCssSchemeId === 'gcss-dragon-remake-ink') {
+        mergedStyle.activeGlobalCssSchemeId = '';
+      }
       return mergedStyle;
     })(),
     modelConfig: {

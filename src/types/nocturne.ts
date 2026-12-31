@@ -451,6 +451,7 @@ export interface QuickCommand {
 }
 
 export type SplashCardStyle = 'parchment' | 'velvet' | 'glass';
+export type SplashPresetId = 'red-thread' | 'heart-bloom' | 'white-butterfly' | 'none';
 export type ThemeStyle = 'gothic' | 'chinese' | 'cyber';
 
 export interface GlobalCssScheme {
@@ -484,6 +485,7 @@ export interface GlobalStyleConfig {
   splashBgBrightness?: number;
   splashCardStyle?: SplashCardStyle;
   splashCustomCss?: string;
+  splashPreset?: SplashPresetId;
   globalCssSchemes?: GlobalCssScheme[];
   activeGlobalCssSchemeId?: string;
   phoneTheme?: PhoneThemeConfig;

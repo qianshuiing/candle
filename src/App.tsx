@@ -16,7 +16,9 @@ import { CharacterEditorView } from './components/CharacterEditorView';
 import { ChatView } from './components/ChatView';
 import { FloatingMusicPlayer } from './components/FloatingMusicPlayer';
 import { LibraryView } from './components/LibraryView';
+import { HeartBloomSplash } from './components/HeartBloomSplash';
 import { MusicPlayerProvider } from './components/MusicPlayerContext';
+import { RedThreadSplash } from './components/RedThreadSplash';
 import { SettingsView } from './components/SettingsView';
 import { UserProfileView } from './components/UserProfileView';
 import { WorldbookView } from './components/WorldbookView';
@@ -108,7 +110,10 @@ function ensureCharacterSession(
 
 export default function App() {
   const [db, setDb] = useState<NocturneDatabase>(() => loadDatabase());
-  const [route, setRoute] = useState<AppRoute>('library');
+  const [route, setRoute] = useState<AppRoute>(() =>
+    loadDatabase().styleConfig.splashPreset === 'none' ? 'library' : 'splash'
+  );
+  const [splashReturnRoute, setSplashReturnRoute] = useState<'library' | 'settings'>('library');
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('hub');
   const [activeCharId, setActiveCharId] = useState<string>(
     () => db.characters[0]?.id || ''
@@ -494,7 +499,6 @@ export default function App() {
   const activeGlobalCssRaw = (() => {
     if (
       !db.styleConfig.activeGlobalCssSchemeId ||
-      db.styleConfig.activeGlobalCssSchemeId === 'gcss-dragon-remake-ink' ||
       !Array.isArray(db.styleConfig.globalCssSchemes)
     ) {
       return '';
@@ -1261,7 +1265,10 @@ export default function App() {
             onChangeTab={setSettingsTab}
             onBackHall={() => setRoute('library')}
             onUpdateDb={setDb}
-            onReplaySplash={() => setRoute('splash')}
+            onReplaySplash={() => {
+              setSplashReturnRoute('settings');
+              setRoute('splash');
+            }}
             onOpenProfile={() => setRoute('profile')}
           />
         )}
@@ -1285,6 +1292,25 @@ export default function App() {
   return (
     <MusicPlayerProvider value={db.musicPlayer} onChange={handleUpdateMusic}>
       {pageContent}
+      {route === 'splash' &&
+        (db.styleConfig.splashPreset === 'heart-bloom' ? (
+          <HeartBloomSplash
+            themeStyle={db.styleConfig.themeStyle}
+            splashCustomCss={db.styleConfig.splashCustomCss}
+            onComplete={() => setRoute(splashReturnRoute)}
+          />
+        ) : (
+          <RedThreadSplash
+            themeStyle={db.styleConfig.themeStyle}
+            splashCustomCss={db.styleConfig.splashCustomCss}
+            variant={
+              db.styleConfig.splashPreset === 'white-butterfly'
+                ? 'white-butterfly'
+                : 'red-thread'
+            }
+            onComplete={() => setRoute(splashReturnRoute)}
+          />
+        ))}
     </MusicPlayerProvider>
   );
 }
