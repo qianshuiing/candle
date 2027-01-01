@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import heartGreenVinesUrl from '../assets/images/heart_green_climbing_vines_1798804307839.jpg';
 import type { ThemeStyle } from '../types/nocturne';
 import { scopeCustomCssToSplash } from '../utils/parser';
+import { ParticleFlower, type ParticleFlowerSpecies } from './ParticleFlower';
 
 interface HeartBloomSplashProps {
   themeStyle?: ThemeStyle;
@@ -8,67 +10,135 @@ interface HeartBloomSplashProps {
   onComplete: () => void;
 }
 
-type BloomPhase = 'enter' | 'beat' | 'scatter' | 'done';
-
-interface FloatingPetal {
-  id: number;
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  rot: number;
-  vRot: number;
-  tumblePhase: number;
-  tumbleSpeed: number;
-  scale: number;
-  variant: 0 | 1 | 2 | 3 | 4;
-  life: number;
-  maxLife: number;
-  swayAmp: number;
-  swayFreq: number;
-  swayPhase: number;
-  blur: number;
-}
-
-interface GlowEmber {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  life: number;
-  maxLife: number;
-  size: number;
-  warm: boolean;
-}
-
-interface FlowerSpec {
+interface ClimbingBloomNode {
   id: string;
-  x: number;
-  y: number;
-  scale: number;
-  rot: number;
-  /** Staggered cardiac ripple delay (0 = void core first, >0 = spilling clusters follow organically) */
-  phaseLag: number;
-  /** Delay during entrance bloom (0 = grows first, 1 = blooms last) */
-  enterOrder: number;
-  /** Outer petal count (5 or 6 for wild natural variety) */
-  petals: 5 | 6;
-  tone: 'scarlet' | 'ruby' | 'coral' | 'blush';
-  kind: 'hero' | 'bloom' | 'bud';
+  species: ParticleFlowerSpecies;
+  tint: 'crimson' | 'blush' | 'coral' | 'plum';
+  /** Vine anchor coordinates (%) — flower calyx base sprouts directly from here */
+  xPct: number;
+  yPct: number;
+  widthPct: number;
+  rotDeg: number;
+  flipX?: boolean;
+  /** Staggered delay (seconds) driving the climbing wave upward toward the upper-right atrium */
+  delaySec: number;
+  enterDelaySec: number;
 }
 
-interface VineSpec {
-  d: string;
-  width: number;
-  opacity: number;
-  /** Draw order during entrance */
+interface PollenSpark {
+  id: string;
+  xPct: number;
+  yPct: number;
+  size: number;
+  color: string;
+  dx: number;
+  dy: number;
   delay: number;
 }
 
-const VIEW_W = 460;
-const VIEW_H = 500;
-const VOID_CX = 236;
-const VOID_CY = 228;
+interface VineDewDot {
+  id: string;
+  xPct: number;
+  yPct: number;
+  size: number;
+  color: string;
+  dur: number;
+  delay: number;
+}
+
+interface ScatterParticle {
+  id: number;
+  originXPct: number;
+  originYPct: number;
+  dx: number;
+  dy: number;
+  scale: number;
+  duration: number;
+  delay: number;
+  size: number;
+  color: string;
+  isWisp: boolean;
+  rot0: number;
+  rot1: number;
+}
+
+// Stage matches exact heart_green_climbing_vines aspect ratio (896 x 1200)
+const STAGE_W = 448;
+const STAGE_H = 600;
+
+// Mid-lower focal point for gentle ambient heartbeat glow
+const FOCUS_X_PCT = 55.6;
+const FOCUS_Y_PCT = 62.2;
+
+// Luminous SVG climbing vine paths tracing the heart's exact green coronary stems (心脉)
+// upward into the upper-right atrium opening (viewer's upper-right, around x=306, y=294)
+const VINE_PATHS = [
+  {
+    id: 'main-to-right-atrium',
+    d: 'M 242 522 C 232 480, 212 456, 226 408 C 238 372, 258 352, 272 326 C 284 304, 294 298, 306 294',
+    len: 360,
+    drawDelay: 0.08,
+    drawDur: 1.9,
+    stroke: '#8be0b0',
+  },
+  {
+    id: 'branch-upper-left',
+    d: 'M 248 360 C 234 334, 218 308, 198 282 C 176 266, 152 288, 134 316 C 118 338, 102 350, 96 364',
+    len: 310,
+    drawDelay: 0.42,
+    drawDur: 1.75,
+    stroke: '#9be4bb',
+  },
+  {
+    id: 'outer-left-wall',
+    d: 'M 234 504 C 194 476, 156 446, 128 408 C 108 384, 100 370, 94 352',
+    len: 290,
+    drawDelay: 0.2,
+    drawDur: 1.65,
+    stroke: '#88d6a8',
+  },
+  {
+    id: 'outer-right-climb',
+    d: 'M 234 504 C 272 488, 300 444, 316 392 C 326 356, 324 328, 306 296',
+    len: 320,
+    drawDelay: 0.28,
+    drawDur: 1.8,
+    stroke: '#f0cbbd',
+  },
+];
+
+// 14 crisp, spaced-out front-facing (正面绽放) particle flowers climbing along the green coronary vines
+// Coordinates mark the true CENTER of each radial blossom from lower apex (0.0s) to upper-right atrium crown (0.94s)
+const CLIMBING_BLOOMS: ClimbingBloomNode[] = [
+  { id: 'apex-bud', species: 'bud', tint: 'plum', xPct: 52.6, yPct: 83.4, widthPct: 8.4, rotDeg: 18, delaySec: 0.0, enterDelaySec: 0.22 },
+  { id: 'left-curve', species: 'windmill', tint: 'coral', xPct: 38.4, yPct: 75.8, widthPct: 11.2, rotDeg: -24, delaySec: 0.14, enterDelaySec: 0.34 },
+  { id: 'mid-lower', species: 'windmill', tint: 'blush', xPct: 47.6, yPct: 70.8, widthPct: 12.6, rotDeg: 14, flipX: true, delaySec: 0.22, enterDelaySec: 0.42 },
+  { id: 'right-low', species: 'bud', tint: 'crimson', xPct: 64.4, yPct: 74.8, widthPct: 8.8, rotDeg: -16, flipX: true, delaySec: 0.28, enterDelaySec: 0.48 },
+  { id: 'left-mid', species: 'bud', tint: 'plum', xPct: 29.6, yPct: 69.0, widthPct: 9.0, rotDeg: 28, delaySec: 0.32, enterDelaySec: 0.52 },
+  { id: 'hero-center', species: 'peony', tint: 'crimson', xPct: 55.6, yPct: 62.6, widthPct: 17.4, rotDeg: 8, delaySec: 0.4, enterDelaySec: 0.6 },
+  { id: 'left-outer', species: 'peony', tint: 'blush', xPct: 22.2, yPct: 60.6, widthPct: 13.4, rotDeg: -22, flipX: true, delaySec: 0.46, enterDelaySec: 0.66 },
+  { id: 'right-hero', species: 'windmill', tint: 'coral', xPct: 66.2, yPct: 63.4, widthPct: 13.2, rotDeg: 20, flipX: true, delaySec: 0.52, enterDelaySec: 0.72 },
+  { id: 'left-vine-node', species: 'windmill', tint: 'blush', xPct: 31.4, yPct: 54.6, widthPct: 11.2, rotDeg: -30, delaySec: 0.6, enterDelaySec: 0.8 },
+  { id: 'right-outer', species: 'bud', tint: 'coral', xPct: 73.2, yPct: 63.8, widthPct: 8.6, rotDeg: 24, flipX: true, delaySec: 0.64, enterDelaySec: 0.84 },
+  { id: 'left-climb', species: 'bud', tint: 'blush', xPct: 41.4, yPct: 46.4, widthPct: 8.6, rotDeg: 14, delaySec: 0.72, enterDelaySec: 0.92 },
+  { id: 'climb-top', species: 'windmill', tint: 'coral', xPct: 54.4, yPct: 47.0, widthPct: 11.6, rotDeg: -14, flipX: true, delaySec: 0.78, enterDelaySec: 0.98 },
+  // Front-facing sculpted particle blossoms climbing into & blooming over the upper-right atrium (右上心房)
+  { id: 'right-atrium-core', species: 'peony', tint: 'crimson', xPct: 67.8, yPct: 50.0, widthPct: 15.2, rotDeg: -12, delaySec: 0.86, enterDelaySec: 1.06 },
+  { id: 'right-atrium-crown', species: 'windmill', tint: 'blush', xPct: 73.0, yPct: 45.2, widthPct: 11.8, rotDeg: 26, flipX: true, delaySec: 0.94, enterDelaySec: 1.14 },
+];
+
+const VINE_DEW_DOTS: VineDewDot[] = [
+  { id: 'd1', xPct: 53.0, yPct: 78.6, size: 2.3, color: '#c4ffe0', dur: 3.2, delay: 0.1 },
+  { id: 'd2', xPct: 49.4, yPct: 66.2, size: 2.0, color: '#fff1f4', dur: 3.8, delay: 0.4 },
+  { id: 'd3', xPct: 59.8, yPct: 56.6, size: 2.4, color: '#ffd8e2', dur: 3.5, delay: 0.65 },
+  { id: 'd4', xPct: 63.4, yPct: 52.8, size: 2.2, color: '#d0ffe6', dur: 4.1, delay: 0.9 },
+  { id: 'd5', xPct: 45.6, yPct: 50.4, size: 2.0, color: '#ffe8f0', dur: 3.6, delay: 0.55 },
+  { id: 'd6', xPct: 35.8, yPct: 49.2, size: 2.2, color: '#c4ffe0', dur: 3.9, delay: 0.78 },
+  { id: 'd7', xPct: 26.2, yPct: 63.8, size: 2.2, color: '#ffd6e2', dur: 3.4, delay: 0.32 },
+  { id: 'd8', xPct: 33.8, yPct: 73.2, size: 2.0, color: '#c4ffe0', dur: 4.0, delay: 0.48 },
+  { id: 'd9', xPct: 69.2, yPct: 68.4, size: 2.3, color: '#ffe4ea', dur: 3.3, delay: 0.6 },
+  { id: 'd10', xPct: 71.2, yPct: 56.8, size: 2.2, color: '#d2ffe8', dur: 3.7, delay: 0.85 },
+];
 
 const PALETTES: Record<
   ThemeStyle,
@@ -76,548 +146,97 @@ const PALETTES: Record<
     bgTop: string;
     bgMid: string;
     bgBot: string;
-    halo: string;
-    silkLight: string;
-    silkDim: string;
-    silkWarm: string;
-    vine: string;
+    bloomGlow: string;
+    greenMist: string;
     textMuted: string;
   }
 > = {
   gothic: {
-    bgTop: '#1a060d',
-    bgMid: '#0b0306',
-    bgBot: '#030103',
-    halo: 'rgba(232, 34, 68, 0.48)',
-    silkLight: '#f9ebea',
-    silkDim: 'rgba(202, 178, 186, 0.36)',
-    silkWarm: 'rgba(255, 118, 146, 0.65)',
-    vine: 'rgba(218, 114, 134, 0.72)',
-    textMuted: 'rgba(240, 222, 216, 0.74)',
+    bgTop: '#130b0d',
+    bgMid: '#070305',
+    bgBot: '#020101',
+    bloomGlow: 'rgba(232, 98, 126, 0.38)',
+    greenMist: 'rgba(92, 168, 124, 0.22)',
+    textMuted: 'rgba(238, 228, 222, 0.78)',
   },
   chinese: {
-    bgTop: '#0d1a16',
-    bgMid: '#050c0a',
-    bgBot: '#020404',
-    halo: 'rgba(226, 46, 52, 0.44)',
-    silkLight: '#f5efe6',
-    silkDim: 'rgba(196, 206, 198, 0.34)',
-    silkWarm: 'rgba(255, 128, 118, 0.6)',
-    vine: 'rgba(204, 128, 118, 0.68)',
-    textMuted: 'rgba(230, 236, 228, 0.74)',
+    bgTop: '#0a1612',
+    bgMid: '#040a08',
+    bgBot: '#020303',
+    bloomGlow: 'rgba(224, 102, 114, 0.36)',
+    greenMist: 'rgba(98, 180, 134, 0.26)',
+    textMuted: 'rgba(230, 238, 230, 0.78)',
   },
   cyber: {
-    bgTop: '#0d0c26',
-    bgMid: '#050614',
-    bgBot: '#020209',
-    halo: 'rgba(244, 48, 108, 0.48)',
-    silkLight: '#f2efff',
-    silkDim: 'rgba(192, 196, 226, 0.35)',
-    silkWarm: 'rgba(255, 132, 178, 0.65)',
-    vine: 'rgba(224, 122, 168, 0.7)',
-    textMuted: 'rgba(222, 228, 255, 0.74)',
+    bgTop: '#0c0c20',
+    bgMid: '#050510',
+    bgBot: '#020206',
+    bloomGlow: 'rgba(244, 108, 148, 0.38)',
+    greenMist: 'rgba(78, 174, 158, 0.22)',
+    textMuted: 'rgba(224, 234, 255, 0.78)',
   },
 };
 
-// Multi-layered spun-silk romantic heart curves (poetic calligraphy ♡ with an open central void!)
-const SILK_HEART_MAIN =
-  'M 230,152 ' +
-  'C 202,102 126,76 86,126 ' +
-  'C 42,182 68,266 138,326 ' +
-  'C 182,364 214,386 226,408 ' +
-  'C 242,384 278,358 324,316 ' +
-  'C 394,254 414,174 372,120 ' +
-  'C 332,68 258,96 230,152';
-
-const SILK_HEART_THREADS: Array<{ d: string; w: number; op: number; warm?: boolean }> = [
-  // Outer sweeping dreamy silk ribbons (slightly offset like hand-wound gossamer thread)
-  {
-    d: 'M 226,158 C 194,104 118,82 78,136 C 36,192 64,274 134,332 C 180,370 212,394 228,418 C 244,392 282,364 330,322 C 402,258 424,178 378,124 C 336,74 260,104 226,158',
-    w: 1.05,
-    op: 0.42,
-  },
-  {
-    d: 'M 236,148 C 210,94 136,72 94,122 C 52,174 78,256 146,316 C 188,352 216,378 226,400 C 244,376 276,352 318,312 C 384,248 402,168 362,114 C 322,64 256,94 236,148',
-    w: 0.85,
-    op: 0.32,
-  },
-  {
-    d: 'M 228,162 C 198,118 134,98 98,144 C 60,192 86,262 148,316 C 188,350 214,372 224,390 C 238,370 272,344 312,306 C 374,248 388,180 352,134 C 318,90 258,114 228,162',
-    w: 0.9,
-    op: 0.28,
-    warm: true,
-  },
-  // Delicate unraveled lower silk wisps trailing gently beneath the heart tip
-  {
-    d: 'M 226,406 C 222,424 228,438 220,454',
-    w: 0.95,
-    op: 0.44,
-    warm: true,
-  },
-  {
-    d: 'M 228,402 C 236,418 232,434 242,448',
-    w: 0.72,
-    op: 0.3,
-  },
-  // Outer atmospheric whisper loop hugging the left crest
-  {
-    d: 'M 94,114 C 62,148 52,202 68,252',
-    w: 0.7,
-    op: 0.28,
-  },
-  // Outer atmospheric whisper loop hugging the right curve
-  {
-    d: 'M 384,232 C 414,192 416,144 392,108',
-    w: 0.7,
-    op: 0.3,
-    warm: true,
-  },
-  // Delicate broken silk arc framing the HOLLOW EMPTY VOID inside the heart (showing the missing space!)
-  {
-    d: 'M 176,192 C 168,224 180,262 212,282',
-    w: 1.15,
-    op: 0.56,
-  },
-  {
-    d: 'M 258,284 C 288,266 300,232 292,198',
-    w: 1.0,
-    op: 0.46,
-    warm: true,
-  },
-  {
-    d: 'M 190,174 C 216,158 250,158 274,174',
-    w: 0.85,
-    op: 0.38,
-  },
-];
-
-// Graceful organic tendrils & stems growing wild out of the heart cavity and spilling past the rim!
-const ORGANIC_VINES: VineSpec[] = [
-  // Sweeping upper-right vine bursting past the right lobe into open air
-  {
-    d: 'M 232,230 C 266,204 316,172 356,136 C 378,116 394,96 410,74',
-    width: 1.35,
-    opacity: 0.76,
-    delay: 0.14,
-  },
-  {
-    d: 'M 326,162 C 356,158 386,164 416,154',
-    width: 0.95,
-    opacity: 0.6,
-    delay: 0.28,
-  },
-  {
-    d: 'M 294,186 C 304,152 308,122 296,90',
-    width: 0.9,
-    opacity: 0.56,
-    delay: 0.24,
-  },
-  // Cascading lower-left vine spilling across the lower curve and dangling outside
-  {
-    d: 'M 224,242 C 186,272 138,302 98,334 C 76,352 60,372 48,392',
-    width: 1.3,
-    opacity: 0.72,
-    delay: 0.18,
-  },
-  {
-    d: 'M 148,296 C 142,328 148,358 138,390',
-    width: 0.92,
-    opacity: 0.58,
-    delay: 0.32,
-  },
-  {
-    d: 'M 122,316 C 96,312 72,302 52,286',
-    width: 0.85,
-    opacity: 0.5,
-    delay: 0.36,
-  },
-  // Small wild tendril curling up toward the left heart crest
-  {
-    d: 'M 206,204 C 176,174 148,142 126,102',
-    width: 0.95,
-    opacity: 0.55,
-    delay: 0.22,
-  },
-  // Delicate silk shoot reaching past the lower-right rim
-  {
-    d: 'M 256,258 C 292,288 328,318 354,352',
-    width: 0.9,
-    opacity: 0.52,
-    delay: 0.34,
-  },
-];
-
-// Organic, asymmetrical flower clusters — filling the hollow void AND spilling wild outside the heart!
-const FLOWER_CLUSTERS: FlowerSpec[] = [
-  // === Cluster A: Void Core (fills the empty cavity with lush overlapping blossoms) ===
-  { id: 'core-hero', x: 234, y: 224, scale: 1.18, rot: -10, phaseLag: 0.0, enterOrder: 0.05, petals: 6, tone: 'scarlet', kind: 'hero' },
-  { id: 'core-up', x: 266, y: 196, scale: 0.82, rot: 22, phaseLag: 0.05, enterOrder: 0.16, petals: 5, tone: 'coral', kind: 'bloom' },
-  { id: 'core-low', x: 196, y: 252, scale: 0.86, rot: -28, phaseLag: 0.07, enterOrder: 0.18, petals: 5, tone: 'ruby', kind: 'bloom' },
-  { id: 'core-bud1', x: 218, y: 186, scale: 0.54, rot: -38, phaseLag: 0.09, enterOrder: 0.22, petals: 5, tone: 'blush', kind: 'bud' },
-  { id: 'core-bud2', x: 264, y: 248, scale: 0.58, rot: 46, phaseLag: 0.08, enterOrder: 0.24, petals: 5, tone: 'coral', kind: 'bud' },
-
-  // === Cluster B: Upper-Right Wild Spill (growing past the right lobe into open night air!) ===
-  { id: 'ur-hero', x: 356, y: 136, scale: 0.96, rot: 18, phaseLag: 0.12, enterOrder: 0.34, petals: 6, tone: 'scarlet', kind: 'hero' },
-  { id: 'ur-sub1', x: 320, y: 168, scale: 0.68, rot: -14, phaseLag: 0.10, enterOrder: 0.30, petals: 5, tone: 'ruby', kind: 'bloom' },
-  { id: 'ur-sub2', x: 392, y: 158, scale: 0.62, rot: 36, phaseLag: 0.16, enterOrder: 0.44, petals: 5, tone: 'blush', kind: 'bloom' },
-  { id: 'ur-bud1', x: 404, y: 86, scale: 0.48, rot: 40, phaseLag: 0.18, enterOrder: 0.48, petals: 5, tone: 'coral', kind: 'bud' },
-  { id: 'ur-bud2', x: 298, y: 102, scale: 0.46, rot: -12, phaseLag: 0.14, enterOrder: 0.40, petals: 5, tone: 'blush', kind: 'bud' },
-
-  // === Cluster C: Lower-Left Cascade (draping across the bottom curve & drifting outside) ===
-  { id: 'll-hero', x: 112, y: 322, scale: 0.92, rot: -22, phaseLag: 0.14, enterOrder: 0.38, petals: 6, tone: 'ruby', kind: 'hero' },
-  { id: 'll-sub1', x: 156, y: 294, scale: 0.66, rot: 14, phaseLag: 0.11, enterOrder: 0.32, petals: 5, tone: 'coral', kind: 'bloom' },
-  { id: 'll-sub2', x: 64, y: 356, scale: 0.54, rot: -48, phaseLag: 0.19, enterOrder: 0.52, petals: 5, tone: 'blush', kind: 'bloom' },
-  { id: 'll-bud1', x: 140, y: 374, scale: 0.46, rot: 162, phaseLag: 0.17, enterOrder: 0.50, petals: 5, tone: 'coral', kind: 'bud' },
-  { id: 'll-bud2', x: 64, y: 296, scale: 0.42, rot: -62, phaseLag: 0.2, enterOrder: 0.54, petals: 5, tone: 'blush', kind: 'bud' },
-
-  // === Cluster D: Delicate Left Crest & Lower-Right Wild Accents ===
-  { id: 'lc-bloom', x: 136, y: 120, scale: 0.58, rot: -34, phaseLag: 0.15, enterOrder: 0.42, petals: 5, tone: 'coral', kind: 'bloom' },
-  { id: 'lc-bud', x: 114, y: 90, scale: 0.42, rot: -52, phaseLag: 0.18, enterOrder: 0.5, petals: 5, tone: 'blush', kind: 'bud' },
-  { id: 'lr-bloom', x: 326, y: 318, scale: 0.56, rot: 42, phaseLag: 0.17, enterOrder: 0.46, petals: 5, tone: 'ruby', kind: 'bloom' },
-  { id: 'lr-bud', x: 356, y: 352, scale: 0.42, rot: 124, phaseLag: 0.2, enterOrder: 0.56, petals: 5, tone: 'blush', kind: 'bud' },
-];
-
-function clamp01(v: number): number {
-  return Math.max(0, Math.min(1, v));
-}
-
-function easeOutCubic(t: number): number {
-  return 1 - Math.pow(1 - t, 3);
-}
-
-function easeInOutCubic(t: number): number {
-  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
-}
-
-/** Realistic cardiac lub-DUB breathing-lamp wave (0 = closed dim ash-wine, 1 = vivid open scarlet bloom) */
-function cardiacBloomWave(cycleT: number): number {
-  const c = ((cycleT % 1) + 1) % 1;
-  const lub = 0.46 * Math.exp(-Math.pow((c - 0.17) / 0.068, 2));
-  const dub =
-    c < 0.45
-      ? Math.exp(-Math.pow((c - 0.45) / 0.095, 2))
-      : Math.exp(-Math.pow((c - 0.45) / 0.22, 2));
-  return clamp01(Math.max(lub, dub));
-}
-
-function cardiacHeartScale(cycleT: number): number {
-  const c = ((cycleT % 1) + 1) % 1;
-  const lub = 0.018 * Math.exp(-Math.pow((c - 0.16) / 0.052, 2));
-  const dub = 0.046 * Math.exp(-Math.pow((c - 0.44) / 0.074, 2));
-  const sway = Math.sin(c * Math.PI * 2) * 0.005;
-  return 0.988 + lub + dub + sway;
-}
+const MOTE_COLORS = ['#fff5f7', '#ffc8d6', '#ffa0b8', '#f5e0d4', '#c8ffe2'];
 
 const AMBIENT_MOTES = Array.from({ length: 24 }, (_, i) => ({
   id: i,
-  left: ((i * 37 + 13) % 92) + 4,
-  top: ((i * 53 + 17) % 88) + 6,
-  size: (i % 3) + 1.15,
-  delay: (i * 0.45) % 6,
+  left: ((i * 37 + 9) % 94) + 3,
+  top: ((i * 53 + 13) % 90) + 5,
+  size: (i % 3) + 1.0,
+  delay: (i * 0.42) % 6,
   duration: 6.2 + (i % 5) * 1.4,
 }));
 
-/** Spawn 54 curved velvet petals bursting organically FROM every actual cluster position! */
-function spawnClusterPetals(): FloatingPetal[] {
-  const petals: FloatingPetal[] = [];
-  let id = 0;
-  for (const f of FLOWER_CLUSTERS) {
-    const count = f.kind === 'hero' ? 6 : f.kind === 'bloom' ? 3 : 1;
-    for (let i = 0; i < count; i++) {
-      const outAngle =
-        Math.atan2(f.y - VOID_CY, f.x - VOID_CX) +
-        (Math.random() - 0.5) * (f.kind === 'hero' ? Math.PI * 2 : 1.5);
-      const layer = id % 3;
-      const speed =
-        layer === 0
-          ? 75 + Math.random() * 80
-          : layer === 1
-          ? 145 + Math.random() * 115
-          : 210 + Math.random() * 145;
-      petals.push({
-        id: id++,
-        x: f.x + (Math.random() - 0.5) * 16,
-        y: f.y + (Math.random() - 0.5) * 16,
-        vx: Math.cos(outAngle) * speed,
-        vy: Math.sin(outAngle) * speed - 28 - Math.random() * 58,
-        rot: (outAngle * 180) / Math.PI + (Math.random() - 0.5) * 90,
-        vRot: (Math.random() > 0.5 ? 1 : -1) * (58 + Math.random() * 120),
-        tumblePhase: Math.random() * Math.PI * 2,
-        tumbleSpeed: 2.3 + Math.random() * 3.0,
-        scale:
-          (0.56 + f.scale * 0.34) *
-          (layer === 2 ? 1.18 : layer === 1 ? 0.94 : 0.72),
-        variant: (id % 5) as 0 | 1 | 2 | 3 | 4,
-        life: 0,
-        maxLife: 1.7 + Math.random() * 1.15,
-        swayAmp: 16 + Math.random() * 32,
-        swayFreq: 1.8 + Math.random() * 2.2,
-        swayPhase: Math.random() * Math.PI * 2,
-        blur: layer === 2 ? 0.55 + Math.random() * 1.1 : 0,
+// Subtle sparse pollen sparks drifting gently outward from front-facing blossom rims
+function buildPollenSparks(): PollenSpark[] {
+  const list: PollenSpark[] = [];
+  CLIMBING_BLOOMS.forEach((b, idx) => {
+    const count = b.species === 'peony' ? 3 : b.species === 'windmill' ? 2 : 1;
+    for (let k = 0; k < count; k++) {
+      const ang = (idx * 1.1 + (k / count) * Math.PI * 2) % (Math.PI * 2);
+      list.push({
+        id: `${b.id}-sp-${k}`,
+        xPct: b.xPct + Math.cos(ang) * (b.widthPct * 0.44),
+        yPct: b.yPct + Math.sin(ang) * (b.widthPct * 0.34),
+        size: k === 0 ? 2.4 : 1.7,
+        color: MOTE_COLORS[(idx + k) % MOTE_COLORS.length],
+        dx: Math.round(Math.cos(ang) * 14),
+        dy: Math.round(Math.sin(ang) * 12 - 6),
+        delay: b.delaySec + k * 0.2,
       });
     }
-  }
-  return petals;
+  });
+  return list;
 }
 
-/** Multi-whorl organic SVG blossom whose petals curl closed in dim wine-gray & bloom vivid scarlet on heartbeat! */
-function BlossomCluster({
-  spec,
-  bloom,
-  grow,
-  scatterFade,
-  timeSec,
-}: {
-  spec: FlowerSpec;
-  bloom: number;
-  grow: number;
-  scatterFade: number;
-  timeSec: number;
-}) {
-  if (grow <= 0.01 || scatterFade <= 0.01) return null;
-
-  const b = clamp01(bloom);
-  const g = easeOutCubic(clamp01(grow));
-  const gentleSway = Math.sin(timeSec * 0.95 + spec.enterOrder * 9) * 2.6;
-
-  // Pick rich vivid vs dim tone gradient pairs
-  const outerGrad =
-    spec.tone === 'scarlet'
-      ? 'hb2-petal-scarlet'
-      : spec.tone === 'ruby'
-      ? 'hb2-petal-ruby'
-      : spec.tone === 'coral'
-      ? 'hb2-petal-coral'
-      : 'hb2-petal-blush';
-  const innerGrad =
-    spec.tone === 'ruby'
-      ? 'hb2-petal-scarlet'
-      : spec.tone === 'blush'
-      ? 'hb2-petal-ivory'
-      : 'hb2-petal-coral';
-
-  // Dramatic breathing-lamp color saturation & brightness shift (echoing 愛/恨 breathing lamp!)
-  const sat = 0.28 + b * 1.24; // 0.28 muted smoky ash-wine -> 1.52 vivid radiant crimson!
-  const bright = 0.56 + b * 0.72; // 0.56 quiet resting shadow -> 1.28 glowing petal lantern!
-
-  // Whorl geometry: petals actually OPEN outward (scale + radial shift + slight twist) on heartbeat!
-  const outerAngles = Array.from({ length: spec.petals }, (_, i) => (i * 360) / spec.petals);
-  const midAngles = Array.from(
-    { length: spec.petals },
-    (_, i) => (i * 360) / spec.petals + 180 / spec.petals
-  );
-
-  if (spec.kind === 'bud') {
-    const budOpen = 0.42 + b * 0.62;
-    return (
-      <g
-        transform={`translate(${spec.x}, ${spec.y}) rotate(${(spec.rot + gentleSway).toFixed(1)}) scale(${(spec.scale * g).toFixed(3)})`}
-        opacity={scatterFade}
-        style={{
-          filter: `saturate(${sat.toFixed(2)}) brightness(${bright.toFixed(2)})`,
-        }}
-      >
-        <circle r={18 + b * 10} fill="#ff3b63" opacity={(0.04 + b * 0.28).toFixed(2)} filter="url(#hb2-soft-aura)" />
-        {/* Tiny delicate calyx cradling the bud */}
-        <path
-          d="M -6,12 Q 0,4 6,12 M -9,9 Q 0,2 9,9"
-          fill="none"
-          stroke="rgba(220, 146, 160, 0.58)"
-          strokeWidth="1.0"
-          strokeLinecap="round"
-        />
-        {/* Tight overlapping bud petals parting gently on heartbeat */}
-        <g transform={`rotate(${(-12 * budOpen).toFixed(1)}) translate(${(-2.2 * budOpen).toFixed(1)}, 0)`}>
-          <path
-            d="M 0,10 C -9,4 -11,-8 -2,-16 C 3,-11 5,2 0,10 Z"
-            fill={`url(#${outerGrad})`}
-            opacity="0.92"
-          />
-        </g>
-        <g transform={`rotate(${(12 * budOpen).toFixed(1)}) translate(${(2.2 * budOpen).toFixed(1)}, 0)`}>
-          <path
-            d="M 0,10 C 9,4 11,-8 2,-16 C -3,-11 -5,2 0,10 Z"
-            fill={`url(#${outerGrad})`}
-            opacity="0.9"
-          />
-        </g>
-        <path
-          d="M 0,10 C -6,2 -5,-11 0,-18 C 5,-11 6,2 0,10 Z"
-          fill={`url(#${innerGrad})`}
-          opacity={0.78 + b * 0.22}
-        />
-        <circle cy="-3" r={1.8 + b * 1.4} fill="#fff2f6" opacity={(0.22 + b * 0.72).toFixed(2)} />
-      </g>
-    );
-  }
-
-  const outerReach = 5.5 + b * 9.5;
-  const outerScaleX = 0.68 + b * 0.44;
-  const outerScaleY = 0.64 + b * 0.46;
-  const midReach = 2.6 + b * 6.2;
-  const midScale = 0.54 + b * 0.42;
-  const coreScale = 0.36 + b * 0.66;
-
-  return (
-    <g
-      transform={`translate(${spec.x}, ${spec.y}) rotate(${(spec.rot + gentleSway).toFixed(1)}) scale(${(spec.scale * g).toFixed(3)})`}
-      opacity={scatterFade}
-      style={{
-        filter: `saturate(${sat.toFixed(2)}) brightness(${bright.toFixed(2)})`,
-      }}
-    >
-      {/* Breathing crimson lantern halo blooming underneath the flower */}
-      <circle
-        r={spec.kind === 'hero' ? 38 + b * 18 : 28 + b * 12}
-        fill="#ff2e58"
-        opacity={(0.05 + b * (spec.kind === 'hero' ? 0.36 : 0.26)).toFixed(2)}
-        filter="url(#hb2-soft-aura)"
-      />
-
-      {/* Outer velvet petal whorl */}
-      <g transform={`rotate(${(b * 9).toFixed(1)})`}>
-        {outerAngles.map((deg) => (
-          <g key={`o-${deg}`} transform={`rotate(${deg}) translate(0, ${(-outerReach).toFixed(1)}) scale(${outerScaleX.toFixed(3)}, ${outerScaleY.toFixed(3)})`}>
-            <path
-              d="M 0,13 C -12,9 -17,-3 -11,-15 C -6,-21 -2,-18 0,-14 C 2,-18 6,-21 11,-15 C 17,-3 12,9 0,13 Z"
-              fill={`url(#${outerGrad})`}
-              opacity={0.78 + b * 0.22}
-            />
-            <path
-              d="M -9,-13 C -4,-18 4,-18 9,-13"
-              fill="none"
-              stroke="#ffe8ef"
-              strokeWidth="0.72"
-              strokeLinecap="round"
-              opacity={0.2 + b * 0.52}
-            />
-          </g>
-        ))}
-      </g>
-
-      {/* Mid translucent coral-rose petal whorl (slightly offset for lush fullness) */}
-      <g transform={`rotate(${(-b * 12).toFixed(1)})`}>
-        {midAngles.map((deg) => (
-          <g key={`m-${deg}`} transform={`rotate(${deg}) translate(0, ${(-midReach).toFixed(1)}) scale(${midScale.toFixed(3)})`}>
-            <path
-              d="M 0,11 C -10,8 -14,-4 -9,-14 C -4,-19 4,-19 9,-14 C 14,-4 10,8 0,11 Z"
-              fill={`url(#${innerGrad})`}
-              opacity={0.82 + b * 0.18}
-            />
-          </g>
-        ))}
-      </g>
-
-      {/* Inner unfurling silk petals + delicate glowing pearl-gold stamens */}
-      <g transform={`scale(${coreScale.toFixed(3)})`} opacity={0.45 + b * 0.55}>
-        {[0, 90, 180, 270].map((deg) => (
-          <g key={`i-${deg}`} transform={`rotate(${deg + b * 18}) translate(0, -3.5)`}>
-            <path
-              d="M 0,6 C -6,3 -8,-4 -4,-10 C -1,-12 1,-12 4,-10 C 8,-4 6,3 0,6 Z"
-              fill="url(#hb2-petal-ivory)"
-              opacity="0.88"
-            />
-          </g>
-        ))}
-        {/* Radiant glowing flower heart & stamens */}
-        <circle r="4.4" fill="#ffe5eb" opacity={0.55 + b * 0.45} filter="url(#hb2-stamen-glow)" />
-        {[0, 45, 90, 135, 180, 225, 270, 315].map((deg) => {
-          const rad = (deg * Math.PI) / 180;
-          const tx = Math.cos(rad) * (5.5 + b * 2.8);
-          const ty = Math.sin(rad) * (5.5 + b * 2.8);
-          return (
-            <g key={`st-${deg}`}>
-              <line x1="0" y1="0" x2={tx.toFixed(1)} y2={ty.toFixed(1)} stroke="#ffd6c8" strokeWidth="0.65" opacity="0.85" />
-              <circle cx={tx.toFixed(1)} cy={ty.toFixed(1)} r="1.1" fill="#fff6eb" opacity="0.95" />
-            </g>
-          );
-        })}
-      </g>
-    </g>
-  );
-}
-
-interface BloomFrameState {
-  heartDraw: number;
-  heartOpacity: number;
-  heartScale: number;
-  heartBlur: number;
-  vineDraw: number;
-  enterProgress: number;
-  cycleTime: number;
-  globalTime: number;
-  bloomMain: number;
-  pulseRingOpacity: number;
-  pulseRingScale: number;
-  burstFlash: number;
-  scatterFade: number;
-  hintOpacity: number;
-  containerOpacity: number;
-  petals: FloatingPetal[];
-  embers: GlowEmber[];
-}
-
-const INITIAL_FRAME: BloomFrameState = {
-  heartDraw: 0,
-  heartOpacity: 0,
-  heartScale: 0.94,
-  heartBlur: 0,
-  vineDraw: 0,
-  enterProgress: 0,
-  cycleTime: 0,
-  globalTime: 0,
-  bloomMain: 0,
-  pulseRingOpacity: 0,
-  pulseRingScale: 0.72,
-  burstFlash: 0,
-  scatterFade: 1,
-  hintOpacity: 0,
-  containerOpacity: 1,
-  petals: [],
-  embers: [],
-};
-
-/** Individual curved velvet petal drifting & tumbling in 3D space after tap */
-function FallingPetalGlyph({ p }: { p: FloatingPetal }) {
-  const alphaIn = clamp01(p.life / 0.12);
-  const alphaOut = clamp01((p.maxLife - p.life) / 0.75);
-  const opacity = alphaIn * alphaOut * (p.blur > 0.7 ? 0.74 : 0.96);
-  if (opacity <= 0.01) return null;
-
-  const flipX = Math.cos(p.tumblePhase + p.life * p.tumbleSpeed);
-  const sx = p.scale * (0.26 + 0.74 * Math.abs(flipX));
-  const sy = p.scale * (0.86 + 0.14 * Math.sin(p.life * 2.5 + p.swayPhase));
-  const gradId =
-    p.variant === 0
-      ? 'hb2-petal-scarlet'
-      : p.variant === 1
-      ? 'hb2-petal-ruby'
-      : p.variant === 2
-      ? 'hb2-petal-coral'
-      : p.variant === 3
-      ? 'hb2-petal-blush'
-      : 'hb2-petal-ivory';
-
-  return (
-    <g
-      transform={`translate(${p.x.toFixed(1)}, ${p.y.toFixed(1)}) rotate(${p.rot.toFixed(1)}) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`}
-      opacity={opacity.toFixed(2)}
-      style={p.blur > 0.25 ? { filter: `blur(${p.blur.toFixed(1)}px)` } : undefined}
-    >
-      <path
-        d="M 0,13 C -11,10 -16,-2 -12,-12 C -8,-18 -3,-16 0,-12 C 3,-16 8,-18 12,-12 C 16,-2 11,10 0,13 Z"
-        fill={`url(#${gradId})`}
-      />
-      <path
-        d="M -9,-10 C -5,-15 5,-15 9,-10"
-        fill="none"
-        stroke="#fff0f4"
-        strokeWidth="0.82"
-        strokeLinecap="round"
-        opacity="0.62"
-      />
-    </g>
-  );
+function createScatterParticles(): ScatterParticle[] {
+  const list: ScatterParticle[] = [];
+  CLIMBING_BLOOMS.forEach((node, nIdx) => {
+    const dustCount = node.species === 'peony' ? 9 : node.species === 'windmill' ? 7 : 5;
+    for (let k = 0; k < dustCount; k++) {
+      const id = list.length;
+      const angle = (nIdx * 1.17 + k * 1.9 + (id % 7) * 0.19) % (Math.PI * 2);
+      const dist = 72 + ((id * 31) % 192);
+      const isWisp = k === 0 && node.species !== 'bud';
+      list.push({
+        id,
+        originXPct: node.xPct,
+        originYPct: node.yPct,
+        dx: Math.round(Math.cos(angle) * dist + (node.xPct - 50) * 1.4),
+        dy: Math.round(Math.sin(angle) * dist - 68 - ((id * 23) % 110)),
+        scale: isWisp ? 0.78 + ((id * 13) % 45) / 100 : 0.72 + ((id * 17) % 75) / 100,
+        duration: 1.7 + ((id * 11) % 95) / 100,
+        delay: k * 0.03 + nIdx * 0.016,
+        size: isWisp ? 11 : id % 3 === 0 ? 3.5 : 2.1,
+        color: MOTE_COLORS[id % MOTE_COLORS.length],
+        isWisp,
+        rot0: (node.rotDeg + k * 48) % 360,
+        rot1: (id % 2 === 0 ? 1 : -1) * (150 + ((id * 43) % 210)),
+      });
+    }
+  });
+  return list;
 }
 
 export function HeartBloomSplash({
@@ -627,331 +246,115 @@ export function HeartBloomSplash({
 }: HeartBloomSplashProps) {
   const palette = PALETTES[themeStyle] || PALETTES.gothic;
 
-  const [phase, setPhase] = useState<BloomPhase>('enter');
-  const [frame, setFrame] = useState<BloomFrameState>(INITIAL_FRAME);
-  const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
-
-  const phaseRef = useRef<BloomPhase>('enter');
-  const phaseStartRef = useRef<number>(0);
-  const startTimeRef = useRef<number>(0);
-  const petalsRef = useRef<FloatingPetal[]>([]);
-  const embersRef = useRef<GlowEmber[]>([]);
-  const lastEmberRef = useRef<number>(0);
-  const pressBoostRef = useRef<boolean>(false);
-  const completedRef = useRef<boolean>(false);
+  const [scattering, setScattering] = useState(false);
+  const [pressBoost, setPressBoost] = useState(false);
+  const completedRef = useRef(false);
   const onCompleteRef = useRef(onComplete);
+  const timerRef = useRef<number | null>(null);
 
   useEffect(() => {
     onCompleteRef.current = onComplete;
   }, [onComplete]);
 
   useEffect(() => {
-    const mq = window.matchMedia?.('(prefers-reduced-motion: reduce)');
-    if (mq?.matches) {
-      setPrefersReducedMotion(true);
-    }
+    return () => {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+      }
+    };
   }, []);
 
-  const finishSplash = () => {
-    if (completedRef.current) return;
-    completedRef.current = true;
-    phaseRef.current = 'done';
-    setPhase('done');
-    onCompleteRef.current();
-  };
-
-  const handleTrigger = () => {
-    if (phaseRef.current === 'scatter' || phaseRef.current === 'done') return;
-    if (prefersReducedMotion) {
-      finishSplash();
-      return;
-    }
-    try {
-      navigator.vibrate?.([16, 28, 22]);
-    } catch {
-      // Ignore vibration errors silently
-    }
-    petalsRef.current = spawnClusterPetals();
-    phaseRef.current = 'scatter';
-    phaseStartRef.current = performance.now();
-    setPhase('scatter');
-  };
-
-  useEffect(() => {
-    if (prefersReducedMotion) {
-      setFrame({
-        ...INITIAL_FRAME,
-        heartDraw: 1,
-        heartOpacity: 1,
-        heartScale: 1,
-        vineDraw: 1,
-        enterProgress: 1,
-        bloomMain: 0.92,
-        hintOpacity: 1,
-      });
-      return;
-    }
-
-    let rafId = 0;
-    const now0 = performance.now();
-    startTimeRef.current = now0;
-    phaseStartRef.current = now0;
-    let lastTime = now0;
-
-    const spawnEmber = (originX = VOID_CX, originY = VOID_CY, speed = 1, warm = true) => {
-      const a = Math.random() * Math.PI * 2;
-      const sp = (14 + Math.random() * 28) * speed;
-      embersRef.current.push({
-        x: originX + (Math.random() - 0.5) * 32,
-        y: originY + (Math.random() - 0.5) * 32,
-        vx: Math.cos(a) * sp,
-        vy: Math.sin(a) * sp - 18,
-        life: 0,
-        maxLife: 0.85 + Math.random() * 0.95,
-        size: 1.15 + Math.random() * 2.1,
-        warm,
-      });
-      if (embersRef.current.length > 68) {
-        embersRef.current.shift();
-      }
-    };
-
-    const tick = (now: number) => {
-      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
-      lastTime = now;
-      const globalT = (now - startTimeRef.current) / 1000;
-      const phaseT = (now - phaseStartRef.current) / 1000;
-
-      const nextEmbers: GlowEmber[] = [];
-      for (const e of embersRef.current) {
-        const nl = e.life + dt;
-        if (nl < e.maxLife) {
-          nextEmbers.push({
-            ...e,
-            x: e.x + e.vx * dt,
-            y: e.y + e.vy * dt,
-            vx: e.vx * (1 - dt * 1.1),
-            vy: e.vy * (1 - dt * 0.82) - 10 * dt,
-            life: nl,
-          });
-        }
-      }
-      embersRef.current = nextEmbers;
-
-      const cur = phaseRef.current;
-
-      if (cur === 'enter') {
-        // 0.0 -> 1.15s: delicate spun-silk heart draws itself around an empty longing center void
-        const heartDraw = easeInOutCubic(clamp01(globalT / 1.18));
-        const heartOpacity = clamp01(globalT / 0.55);
-        const heartScale = 0.92 + 0.08 * easeOutCubic(clamp01(globalT / 1.35));
-
-        // 0.8 -> 2.1s: vines creep organically out of the empty cavity past the heart rim
-        const vineDraw = easeInOutCubic(clamp01((globalT - 0.78) / 1.3));
-        // 0.88 -> 2.6s: asymmetrical flower clusters sprout, fill the void & spill over the edge!
-        const enterProgress = clamp01((globalT - 0.88) / 1.72);
-        const firstBloom = easeInOutCubic(clamp01((globalT - 1.45) / 1.15)) * 0.62;
-
-        if (globalT > 1.2 && now - lastEmberRef.current > 105) {
-          lastEmberRef.current = now;
-          spawnEmber(VOID_CX, VOID_CY, 0.55, Math.random() > 0.45);
-        }
-
-        setFrame({
-          ...INITIAL_FRAME,
-          heartDraw,
-          heartOpacity,
-          heartScale,
-          vineDraw,
-          enterProgress,
-          globalTime: globalT,
-          bloomMain: firstBloom,
-          embers: nextEmbers,
-          hintOpacity: clamp01((globalT - 2.05) / 0.65),
-        });
-
-        if (globalT >= 2.65) {
-          phaseRef.current = 'beat';
-          phaseStartRef.current = now;
-          setPhase('beat');
-        }
-      } else if (cur === 'beat') {
-        // Continuous 3.8s lub-DUB cardiac breathing-lamp ripple!
-        const speedMul = pressBoostRef.current ? 1.55 : 1.0;
-        const cycleDur = 3.8;
-        const cycleTime = (phaseT * speedMul) / cycleDur;
-        const c = cycleTime % 1;
-
-        const bloomMain = clamp01(cardiacBloomWave(cycleTime) + (pressBoostRef.current ? 0.22 : 0));
-        const heartScale = cardiacHeartScale(cycleTime) + (pressBoostRef.current ? 0.016 : 0);
-
-        // Soft glowing cardiac ripple ring expanding on each DUB beat
-        let pulseRingOpacity = 0;
-        let pulseRingScale = 0.75;
-        if (c >= 0.42 && c <= 0.94) {
-          const rp = (c - 0.42) / 0.52;
-          pulseRingScale = 0.78 + easeOutCubic(rp) * 1.95;
-          pulseRingOpacity = Math.sin(rp * Math.PI) * (1 - rp * 0.38) * 0.44;
-        }
-
-        if (bloomMain > 0.5 && now - lastEmberRef.current > 90) {
-          lastEmberRef.current = now;
-          const pick = FLOWER_CLUSTERS[Math.floor(Math.random() * 10)];
-          spawnEmber(pick.x, pick.y, 0.72, Math.random() > 0.35);
-        }
-
-        setFrame({
-          ...INITIAL_FRAME,
-          heartDraw: 1,
-          heartOpacity: 1,
-          heartScale,
-          vineDraw: 1,
-          enterProgress: 1,
-          cycleTime,
-          globalTime: globalT,
-          bloomMain,
-          pulseRingOpacity,
-          pulseRingScale,
-          embers: nextEmbers,
-          hintOpacity: 0.74 + Math.sin(globalT * 2.0) * 0.22,
-        });
-      } else if (cur === 'scatter') {
-        // Ecstatic full-bloom burst -> 54 curved petals detach from EVERY cluster and flutter across the screen!
-        const dur = 2.8;
-        const u = clamp01(phaseT / dur);
-
-        const burstFlash = Math.max(0, Math.sin(clamp01(phaseT / 0.56) * Math.PI) * 0.85);
-        const heartScale = 1.04 + easeOutCubic(clamp01(phaseT / 1.45)) * 0.14;
-        const heartOpacity =
-          phaseT < 0.32 ? 1 : Math.max(0, 1 - easeInOutCubic(clamp01((phaseT - 0.32) / 1.4)));
-        const heartBlur = easeInOutCubic(clamp01((phaseT - 0.32) / 1.4)) * 5.8;
-
-        // Flower clusters swell bright and vanish right as the individual petals scatter outward
-        const scatterFade =
-          phaseT < 0.14 ? 1 : Math.max(0, 1 - easeOutCubic(clamp01((phaseT - 0.14) / 0.56)));
-
-        const rp = clamp01(phaseT / 1.18);
-        const pulseRingScale = 0.8 + easeOutCubic(rp) * 2.85;
-        const pulseRingOpacity = Math.max(0, (1 - rp) * 0.6);
-
-        const nextPetals: FloatingPetal[] = [];
-        for (const p of petalsRef.current) {
-          const nl = p.life + dt;
-          if (nl < p.maxLife) {
-            const drag = Math.exp(-dt * 1.1);
-            const sway = Math.cos(nl * p.swayFreq + p.swayPhase) * p.swayAmp * dt;
-            nextPetals.push({
-              ...p,
-              x: p.x + p.vx * dt + sway,
-              y: p.y + p.vy * dt,
-              vx: p.vx * drag,
-              vy: p.vy * drag + 18 * dt,
-              rot: p.rot + p.vRot * dt,
-              life: nl,
-            });
-          }
-        }
-        petalsRef.current = nextPetals;
-
-        if (phaseT < 0.92 && now - lastEmberRef.current > 36) {
-          lastEmberRef.current = now;
-          const pick = FLOWER_CLUSTERS[Math.floor(Math.random() * FLOWER_CLUSTERS.length)];
-          spawnEmber(pick.x, pick.y, 1.35, true);
-        }
-
-        const containerOpacity =
-          u < 0.72 ? 1 : Math.max(0, 1 - easeInOutCubic((u - 0.72) / 0.28));
-
-        setFrame({
-          ...INITIAL_FRAME,
-          heartDraw: 1,
-          heartOpacity,
-          heartScale,
-          heartBlur,
-          vineDraw: 1,
-          enterProgress: 1,
-          globalTime: globalT,
-          bloomMain: 1,
-          pulseRingOpacity,
-          pulseRingScale,
-          burstFlash,
-          scatterFade,
-          hintOpacity: 0,
-          containerOpacity,
-          petals: nextPetals,
-          embers: nextEmbers,
-        });
-
-        if (u >= 1) {
-          finishSplash();
-          return;
-        }
-      }
-
-      rafId = requestAnimationFrame(tick);
-    };
-
-    rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
-  }, [prefersReducedMotion]);
+  const pollenSparks = useMemo(() => buildPollenSparks(), []);
+  const scatterParticles = useMemo(() => createScatterParticles(), []);
 
   const scopedUserCss = useMemo(() => {
     if (!splashCustomCss.trim()) return '';
     return scopeCustomCssToSplash(splashCustomCss);
   }, [splashCustomCss]);
 
-  const canInteract = phase === 'enter' || phase === 'beat';
+  const handleTrigger = () => {
+    if (scattering || completedRef.current) return;
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    if (reduced) {
+      completedRef.current = true;
+      onCompleteRef.current();
+      return;
+    }
+    try {
+      navigator.vibrate?.([12, 22, 16]);
+    } catch {
+      // Ignore vibration errors silently
+    }
+    setScattering(true);
+    timerRef.current = window.setTimeout(() => {
+      if (!completedRef.current) {
+        completedRef.current = true;
+        onCompleteRef.current();
+      }
+    }, 2300);
+  };
+
+  const beatDuration = pressBoost ? '2.4s' : '4.0s';
 
   return (
     <div
       id="nocturne_splash_root"
       role="dialog"
       aria-modal="true"
-      aria-label="夜游开屏动画 — 丝心繁花"
+      aria-label="夜游开屏动画 — 心花绽放"
       onPointerDown={() => {
-        if (canInteract) pressBoostRef.current = true;
+        if (!scattering) setPressBoost(true);
       }}
-      onPointerUp={() => {
-        pressBoostRef.current = false;
-      }}
-      onPointerLeave={() => {
-        pressBoostRef.current = false;
-      }}
-      onClick={() => {
-        if (canInteract) handleTrigger();
-      }}
-      className="fixed inset-0 z-[100] overflow-hidden select-none flex items-center justify-center"
-      style={{
-        opacity: frame.containerOpacity,
-        background: `radial-gradient(ellipse at 50% 50%, ${palette.bgTop} 0%, ${palette.bgMid} 56%, ${palette.bgBot} 100%)`,
-        cursor: canInteract ? 'pointer' : 'default',
-        touchAction: 'manipulation',
-        transition: prefersReducedMotion ? 'opacity 0.55s ease' : undefined,
-      }}
+      onPointerUp={() => setPressBoost(false)}
+      onPointerLeave={() => setPressBoost(false)}
+      onClick={handleTrigger}
+      className={`fixed inset-0 z-[100] overflow-hidden select-none flex items-center justify-center${
+        scattering ? ' hb-root-exit' : ''
+      }`}
+      style={
+        {
+          ['--hb-dur' as string]: beatDuration,
+          background: `radial-gradient(ellipse at 54% 58%, ${palette.bgTop} 0%, ${palette.bgMid} 56%, ${palette.bgBot} 100%)`,
+          cursor: scattering ? 'default' : 'pointer',
+          touchAction: 'manipulation',
+        } as React.CSSProperties
+      }
     >
       {scopedUserCss && <style>{scopedUserCss}</style>}
 
       <div
-        className="pointer-events-none absolute inset-0 nocturne-splash-grain opacity-65"
+        className="pointer-events-none absolute inset-0 nocturne-splash-grain opacity-60"
         aria-hidden="true"
       />
 
-      {/* Breathing crimson lantern halo syncing softly behind the spun-silk heart */}
+      {/* Soft mossy-jade ambient mist behind the climbing green vines */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute left-1/2 top-1/2 rounded-full"
         style={{
-          width: 'min(90vw, 560px)',
-          height: 'min(90vw, 560px)',
-          background: `radial-gradient(circle, ${palette.halo} 0%, rgba(168, 18, 44, 0.2) 44%, transparent 72%)`,
-          opacity: 0.14 + frame.bloomMain * 0.72 + frame.burstFlash * 0.5,
-          transform: `translate(-50%, -50%) scale(${(0.84 + frame.bloomMain * 0.26 + frame.burstFlash * 0.34).toFixed(3)})`,
-          filter: 'blur(36px)',
-          willChange: 'transform, opacity',
+          width: 'min(94vw, 580px)',
+          height: 'min(94vw, 580px)',
+          background: `radial-gradient(circle, ${palette.greenMist} 0%, transparent 70%)`,
+          transform: 'translate(-50%, -42%)',
+          filter: 'blur(44px)',
         }}
       />
 
-      {/* Quiet drifting rose-gold dust specks */}
+      {/* Pure CSS breathing lantern halo rising softly behind the particle flowers */}
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none absolute left-1/2 top-1/2 rounded-full hb-ambient-glow${
+          scattering ? ' hb-scatter-fade' : ''
+        }`}
+        style={{
+          width: 'min(90vw, 540px)',
+          height: 'min(90vw, 540px)',
+          background: `radial-gradient(circle, ${palette.bloomGlow} 0%, rgba(182, 48, 76, 0.12) 44%, transparent 72%)`,
+          filter: 'blur(42px)',
+        }}
+      />
+
+      {/* Quiet drifting starlight dust across the midnight canvas */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
         {AMBIENT_MOTES.map((m) => (
           <span
@@ -963,8 +366,10 @@ export function HeartBloomSplash({
               width: `${m.size}px`,
               height: `${m.size}px`,
               backgroundColor:
-                m.id % 3 === 0 ? '#ff88a6' : m.id % 2 === 0 ? '#f2c8c8' : '#fff2f5',
-              opacity: 0.24,
+                m.id % 4 === 0 ? '#a8f0c8' : m.id % 2 === 0 ? '#ffd8e0' : '#fff6f8',
+              boxShadow:
+                m.id % 3 === 0 ? '0 0 6px rgba(255, 224, 232, 0.85)' : '0 0 4px rgba(255,255,255,0.65)',
+              opacity: 0.26,
               animationDelay: `${m.delay}s`,
               animationDuration: `${m.duration}s`,
             }}
@@ -972,266 +377,304 @@ export function HeartBloomSplash({
         ))}
       </div>
 
-      {/* Pure CSS + ultra-fine vector spun-silk heart & overflowing organic flower clusters */}
+      {/* Unified proportional stage matching heart_green_climbing_vines (896 x 1200) */}
       <div
         className="relative pointer-events-none overflow-visible"
         style={{
-          width: 'min(96vw, 500px)',
-          maxHeight: '86dvh',
-          aspectRatio: `${VIEW_W} / ${VIEW_H}`,
+          height: 'min(82dvh, 720px)',
+          maxWidth: 'min(92vw, 540px)',
+          aspectRatio: `${STAGE_W} / ${STAGE_H}`,
         }}
       >
-        <svg
-          viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}
-          className="w-full h-full overflow-visible"
-          aria-hidden="true"
-        >
-          <defs>
-            {/* Velvet crimson / scarlet / coral / blush-ivory petal gradients */}
-            <linearGradient id="hb2-petal-scarlet" x1="20%" y1="0%" x2="80%" y2="100%">
-              <stop offset="0%" stopColor="#ff6884" />
-              <stop offset="48%" stopColor="#e01b3f" />
-              <stop offset="100%" stopColor="#6a091e" />
-            </linearGradient>
-            <linearGradient id="hb2-petal-ruby" x1="15%" y1="0%" x2="85%" y2="100%">
-              <stop offset="0%" stopColor="#f25072" />
-              <stop offset="52%" stopColor="#b8163a" />
-              <stop offset="100%" stopColor="#4c0618" />
-            </linearGradient>
-            <linearGradient id="hb2-petal-coral" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor="#ffb0c0" />
-              <stop offset="46%" stopColor="#f03b5f" />
-              <stop offset="100%" stopColor="#8e0e2c" />
-            </linearGradient>
-            <linearGradient id="hb2-petal-blush" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor="#fff0f4" />
-              <stop offset="46%" stopColor="#ff94b0" />
-              <stop offset="100%" stopColor="#b01a3c" />
-            </linearGradient>
-            <linearGradient id="hb2-petal-ivory" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor="#ffffff" />
-              <stop offset="54%" stopColor="#ffdbe6" />
-              <stop offset="100%" stopColor="#e86284" />
-            </linearGradient>
+        <div className="relative w-full h-full overflow-visible">
+          {/* Minimalist realistic anatomical heart outline with living green climbing coronary vines */}
+          <img
+            src={heartGreenVinesUrl}
+            alt="攀爬着翠绿心脉藤蔓的简易写实风心脏"
+            aria-hidden="true"
+            referrerPolicy="no-referrer"
+            draggable={false}
+            className={`absolute inset-0 w-full h-full object-contain select-none hb-vessel-pulse${
+              scattering ? ' hb-scatter-fade' : ''
+            }`}
+            style={{
+              mixBlendMode: 'screen',
+            }}
+          />
 
-            <radialGradient id="hb2-void-fill" cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stopColor="#050103" stopOpacity="0.92" />
-              <stop offset="68%" stopColor="#080205" stopOpacity="0.54" />
-              <stop offset="100%" stopColor="#080205" stopOpacity="0" />
-            </radialGradient>
-
-            <radialGradient id="hb2-flash-bloom" cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stopColor="#fff6f8" stopOpacity="0.94" />
-              <stop offset="28%" stopColor="#ff7c9b" stopOpacity="0.6" />
-              <stop offset="68%" stopColor="#d61a3c" stopOpacity="0.18" />
-              <stop offset="100%" stopColor="#d61a3c" stopOpacity="0" />
-            </radialGradient>
-
-            <filter id="hb2-silk-glow" x="-40%" y="-40%" width="180%" height="180%">
-              <feGaussianBlur stdDeviation="2.1" result="sg1" />
-              <feGaussianBlur stdDeviation="5.4" result="sg2" />
-              <feMerge>
-                <feMergeNode in="sg2" />
-                <feMergeNode in="sg1" />
-                <feMergeNode in="SourceGraphic" />
-              </feMerge>
-            </filter>
-
-            <filter id="hb2-soft-aura" x="-100%" y="-100%" width="300%" height="300%">
-              <feGaussianBlur stdDeviation="8" />
-            </filter>
-
-            <filter id="hb2-stamen-glow" x="-140%" y="-140%" width="380%" height="380%">
-              <feGaussianBlur stdDeviation="2.8" result="sb" />
-              <feMerge>
-                <feMergeNode in="sb" />
-                <feMergeNode in="SourceGraphic" />
-              </feMerge>
-            </filter>
-          </defs>
-
-          {/* Living pulsing spun-silk heart + overflowing organic botanical clusters */}
-          <g
-            transform={`translate(${VOID_CX}, ${VOID_CY}) scale(${frame.heartScale.toFixed(4)}) translate(${-VOID_CX}, ${-VOID_CY})`}
-            style={
-              frame.heartBlur > 0.2
-                ? { filter: `blur(${frame.heartBlur.toFixed(1)}px)` }
-                : undefined
-            }
+          {/* Pure CSS SVG luminous climbing vine traces drawing upward along the green stems into the upper-right atrium */}
+          <svg
+            viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+            className={`absolute inset-0 w-full h-full overflow-visible pointer-events-none${
+              scattering ? ' hb-scatter-fade' : ''
+            }`}
+            aria-hidden="true"
           >
-            {/* Ethereal soft dark hollow cavity inside the heart chest */}
-            <g opacity={frame.heartOpacity}>
-              {/* Outer soft glowing halo hugging the romantic heart outline */}
-              <path
-                d={SILK_HEART_MAIN}
-                fill="rgba(22, 4, 10, 0.36)"
-                stroke={palette.silkWarm}
-                strokeWidth={5.2 + frame.bloomMain * 2.8}
-                strokeLinecap="round"
-                pathLength={1}
-                strokeDasharray="1"
-                strokeDashoffset={1 - frame.heartDraw}
-                opacity={(0.14 + frame.bloomMain * 0.26).toFixed(2)}
-                filter="url(#hb2-soft-aura)"
-              />
-
-              {/* Multi-layered hand-spun silk ribbons framing the heart */}
-              {SILK_HEART_THREADS.map((t, idx) => (
-                <path
-                  key={`silk-${idx}`}
-                  d={t.d}
-                  fill="none"
-                  stroke={t.warm ? palette.silkWarm : palette.silkLight}
-                  strokeWidth={t.w}
-                  strokeLinecap="round"
-                  pathLength={1}
-                  strokeDasharray="1"
-                  strokeDashoffset={Math.max(0, 1 - frame.heartDraw * (1 + idx * 0.04))}
-                  opacity={(t.op * (0.72 + frame.bloomMain * 0.42)).toFixed(2)}
-                />
+            <defs>
+              <filter id="hb-vine-glow" x="-40%" y="-40%" width="180%" height="180%">
+                <feGaussianBlur stdDeviation="2.2" result="vb" />
+                <feMerge>
+                  <feMergeNode in="vb" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+            </defs>
+            <g filter="url(#hb-vine-glow)">
+              {VINE_PATHS.map((vp) => (
+                <g key={vp.id}>
+                  <path
+                    d={vp.d}
+                    fill="none"
+                    stroke={vp.stroke}
+                    strokeWidth="1.25"
+                    strokeLinecap="round"
+                    className="hb-vine-trace"
+                    style={
+                      {
+                        ['--hb-len' as string]: `${vp.len}`,
+                        ['--hb-draw-delay' as string]: `${vp.drawDelay}s`,
+                        ['--hb-draw-dur' as string]: `${vp.drawDur}s`,
+                        opacity: 0.62,
+                      } as React.CSSProperties
+                    }
+                  />
+                  <path
+                    d={vp.d}
+                    fill="none"
+                    stroke="#fff5f7"
+                    strokeWidth="1.05"
+                    strokeLinecap="round"
+                    className="hb-vine-sap"
+                    style={
+                      {
+                        ['--hb-draw-delay' as string]: `${vp.drawDelay}s`,
+                      } as React.CSSProperties
+                    }
+                  />
+                </g>
               ))}
-
-              {/* Main luminous calligraphy heart contour */}
-              <path
-                d={SILK_HEART_MAIN}
-                fill="none"
-                stroke={palette.silkLight}
-                strokeWidth="1.95"
-                strokeLinecap="round"
-                pathLength={1}
-                strokeDasharray="1"
-                strokeDashoffset={1 - frame.heartDraw}
-                filter="url(#hb2-silk-glow)"
-                opacity={0.82 + frame.bloomMain * 0.18}
-              />
-
-              {/* Hollow void shadow emphasizing the missing space inside before flowers fill it */}
-              <circle cx={VOID_CX} cy={VOID_CY} r="66" fill="url(#hb2-void-fill)" />
             </g>
+          </svg>
 
-            {/* Graceful silk vines & shoots creeping out of the hollow cavity past the heart rim */}
-            {frame.vineDraw > 0.01 && (
-              <g opacity={frame.scatterFade}>
-                {ORGANIC_VINES.map((v, idx) => {
-                  const localDraw = clamp01((frame.vineDraw - v.delay) / (1 - v.delay));
-                  if (localDraw <= 0.01) return null;
-                  return (
-                    <path
-                      key={`vine-${idx}`}
-                      d={v.d}
-                      fill="none"
-                      stroke={palette.vine}
-                      strokeWidth={v.width}
-                      strokeLinecap="round"
-                      pathLength={1}
-                      strokeDasharray="1"
-                      strokeDashoffset={1 - localDraw}
-                      opacity={(v.opacity * (0.64 + frame.bloomMain * 0.44)).toFixed(2)}
-                    />
-                  );
-                })}
-              </g>
-            )}
+          {/* Subtle warm pearlescent inner glow behind the climbing heart vines */}
+          <div
+            aria-hidden="true"
+            className={`absolute rounded-full pointer-events-none hb-inner-glow${
+              scattering ? ' hb-scatter-fade' : ''
+            }`}
+            style={{
+              left: `${FOCUS_X_PCT}%`,
+              top: `${FOCUS_Y_PCT}%`,
+              width: '40%',
+              aspectRatio: '1 / 1',
+              background:
+                'radial-gradient(circle, rgba(255, 198, 212, 0.36) 0%, rgba(214, 72, 102, 0.14) 46%, transparent 74%)',
+              filter: 'blur(22px)',
+            }}
+          />
 
-            {/* Wild asymmetrical flower clusters blooming in a staggered cardiac ripple! */}
-            {FLOWER_CLUSTERS.map((spec) => {
-              const grow =
-                phase === 'enter'
-                  ? clamp01((frame.enterProgress - spec.enterOrder * 0.65) / 0.36)
-                  : 1;
-              const localBloom =
-                phase === 'beat'
-                  ? clamp01(
-                      cardiacBloomWave(frame.cycleTime - spec.phaseLag) +
-                        (pressBoostRef.current ? 0.2 : 0)
-                    )
-                  : frame.bloomMain;
-              return (
-                <BlossomCluster
-                  key={spec.id}
-                  spec={spec}
-                  bloom={localBloom}
-                  grow={grow}
-                  scatterFade={frame.scatterFade}
-                  timeSec={frame.globalTime}
-                />
-              );
-            })}
-          </g>
+          {/* Secondary soft glow cradling the hollowed upper-right atrium crown */}
+          <div
+            aria-hidden="true"
+            className={`absolute rounded-full pointer-events-none hb-inner-glow${
+              scattering ? ' hb-scatter-fade' : ''
+            }`}
+            style={
+              {
+                left: '67.6%',
+                top: '51.4%',
+                width: '26%',
+                aspectRatio: '1 / 1',
+                background:
+                  'radial-gradient(circle, rgba(255, 214, 224, 0.36) 0%, rgba(214, 88, 114, 0.12) 48%, transparent 74%)',
+                filter: 'blur(18px)',
+                animationDelay: '0.6s',
+              } as React.CSSProperties
+            }
+          />
 
-          {/* Expanding translucent ruby cardiac pulse ring */}
-          {frame.pulseRingOpacity > 0.01 && (
-            <circle
-              cx={VOID_CX}
-              cy={VOID_CY}
-              r={82 * frame.pulseRingScale}
-              fill="none"
-              stroke="#ff6886"
-              strokeWidth="1.25"
-              opacity={frame.pulseRingOpacity}
+          {/* Pure CSS expanding delicate cardiac ripple ring */}
+          <div
+            aria-hidden="true"
+            className={`absolute rounded-full pointer-events-none hb-ring-pulse${
+              scattering ? ' hb-scatter-fade' : ''
+            }`}
+            style={{
+              left: `${FOCUS_X_PCT}%`,
+              top: `${FOCUS_Y_PCT}%`,
+              width: '30%',
+              aspectRatio: '1 / 1',
+              border: '1px solid rgba(255, 214, 222, 0.42)',
+            }}
+          />
+
+          {/* Tiny luminous dew/pollen particles twinkling directly along the green climbing stems */}
+          {VINE_DEW_DOTS.map((dew) => (
+            <span
+              key={dew.id}
+              aria-hidden="true"
+              className={`absolute rounded-full pointer-events-none hb-vine-dew${
+                scattering ? ' hb-scatter-fade' : ''
+              }`}
+              style={
+                {
+                  left: `${dew.xPct}%`,
+                  top: `${dew.yPct}%`,
+                  width: `${dew.size}px`,
+                  height: `${dew.size}px`,
+                  backgroundColor: dew.color,
+                  boxShadow: `0 0 6px ${dew.color}, 0 0 11px rgba(255, 224, 232, 0.5)`,
+                  ['--hb-dew-dur' as string]: `${dew.dur}s`,
+                  ['--hb-dew-delay' as string]: `${dew.delay}s`,
+                } as React.CSSProperties
+              }
             />
-          )}
-
-          {/* Burst flash right as flower clusters shatter into drifting petals */}
-          {frame.burstFlash > 0.01 && (
-            <circle
-              cx={VOID_CX}
-              cy={VOID_CY}
-              r={108 + frame.burstFlash * 116}
-              fill="url(#hb2-flash-bloom)"
-              opacity={frame.burstFlash * 0.78}
-            />
-          )}
-
-          {/* Exhaling luminous rose-gold & crimson embers */}
-          {frame.embers.length > 0 && (
-            <g filter="url(#hb2-stamen-glow)">
-              {frame.embers.map((e, idx) => {
-                const a = Math.max(0, 1 - e.life / e.maxLife);
-                return (
-                  <g key={idx} opacity={(a * 0.92).toFixed(2)}>
-                    <circle
-                      cx={e.x.toFixed(1)}
-                      cy={e.y.toFixed(1)}
-                      r={(e.size * 2.2 * a).toFixed(2)}
-                      fill={e.warm ? '#ff7c98' : '#ffd2e2'}
-                      opacity="0.34"
-                    />
-                    <circle
-                      cx={e.x.toFixed(1)}
-                      cy={e.y.toFixed(1)}
-                      r={(e.size * 0.76 * a).toFixed(2)}
-                      fill="#fff8fa"
-                      opacity="0.96"
-                    />
-                  </g>
-                );
-              })}
-            </g>
-          )}
-
-          {/* 54 swirling curved velvet petals erupting from every flower cluster on tap */}
-          {frame.petals.map((p) => (
-            <FallingPetalGlyph key={p.id} p={p} />
           ))}
-        </svg>
+
+          {/* Sparse floating pollen sparks rising gently from the blossom tips */}
+          {pollenSparks.map((sp) => (
+            <span
+              key={sp.id}
+              aria-hidden="true"
+              className={`absolute rounded-full pointer-events-none pf-pollen-spark${
+                scattering ? ' hb-scatter-fade' : ''
+              }`}
+              style={
+                {
+                  left: `${sp.xPct}%`,
+                  top: `${sp.yPct}%`,
+                  width: `${sp.size}px`,
+                  height: `${sp.size}px`,
+                  backgroundColor: sp.color,
+                  boxShadow: `0 0 6px ${sp.color}`,
+                  ['--pf-dx' as string]: `${sp.dx}px`,
+                  ['--pf-dy' as string]: `${sp.dy}px`,
+                  ['--hb-delay' as string]: `${sp.delay.toFixed(2)}s`,
+                } as React.CSSProperties
+              }
+            />
+          ))}
+
+          {/* Crisp light-particle reconstructed flowers — individually pivoting petals retain sharp bud & bloom silhouettes */}
+          {CLIMBING_BLOOMS.map((b) => {
+            const flipVal = b.flipX ? -1 : 1;
+            return (
+              <div
+                key={b.id}
+                aria-hidden="true"
+                className={`absolute pointer-events-none hb-node-sprout${
+                  scattering ? ' hb-scatter-fade' : ''
+                }`}
+                style={
+                  {
+                    left: `${b.xPct}%`,
+                    top: `${b.yPct}%`,
+                    width: `${b.widthPct}%`,
+                    aspectRatio: '1 / 1',
+                    transformOrigin: '50% 50%',
+                    ['--hb-rot' as string]: `${b.rotDeg}deg`,
+                    ['--hb-flip' as string]: `${flipVal}`,
+                    ['--hb-delay' as string]: `${b.delaySec.toFixed(2)}s`,
+                    ['--hb-enter-delay' as string]: `${b.enterDelaySec.toFixed(2)}s`,
+                  } as React.CSSProperties
+                }
+              >
+                <span className="block w-full h-full pf-flower-sway">
+                  <ParticleFlower
+                    id={b.id}
+                    species={b.species}
+                    tint={b.tint}
+                    delaySec={b.delaySec}
+                  />
+                </span>
+              </div>
+            );
+          })}
+
+          {/* Pure CSS burst flash & weightless light-dust/wisp scatter from every blossom node */}
+          {scattering && (
+            <>
+              <div
+                aria-hidden="true"
+                className="absolute rounded-full pointer-events-none hb-burst-flash"
+                style={{
+                  left: `${FOCUS_X_PCT}%`,
+                  top: `${FOCUS_Y_PCT}%`,
+                  width: '60%',
+                  aspectRatio: '1 / 1',
+                  background:
+                    'radial-gradient(circle, rgba(255, 248, 250, 0.85) 0%, rgba(255, 168, 192, 0.42) 38%, transparent 72%)',
+                  filter: 'blur(14px)',
+                }}
+              />
+              {scatterParticles.map((p) =>
+                p.isWisp ? (
+                  <span
+                    key={p.id}
+                    aria-hidden="true"
+                    className="absolute pointer-events-none hb-wisp-scatter"
+                    style={
+                      {
+                        left: `${p.originXPct}%`,
+                        top: `${p.originYPct}%`,
+                        width: `${p.size}px`,
+                        height: `${Math.round(p.size * 1.25)}px`,
+                        borderRadius: '68% 32% 64% 36% / 60% 42% 58% 40%',
+                        background:
+                          'radial-gradient(circle at 35% 30%, rgba(255, 248, 250, 0.92), rgba(244, 152, 178, 0.42) 64%, transparent 100%)',
+                        boxShadow: '0 0 10px rgba(255, 200, 218, 0.68)',
+                        ['--hb-dx' as string]: `${p.dx}px`,
+                        ['--hb-dy' as string]: `${p.dy}px`,
+                        ['--hb-rot0' as string]: `${p.rot0}deg`,
+                        ['--hb-rot1' as string]: `${p.rot1}deg`,
+                        ['--hb-sc' as string]: `${p.scale.toFixed(2)}`,
+                        ['--hb-pdur' as string]: `${p.duration.toFixed(2)}s`,
+                        ['--hb-pdelay' as string]: `${p.delay.toFixed(2)}s`,
+                      } as React.CSSProperties
+                    }
+                  />
+                ) : (
+                  <span
+                    key={p.id}
+                    aria-hidden="true"
+                    className="absolute rounded-full pointer-events-none hb-dust-scatter"
+                    style={
+                      {
+                        left: `${p.originXPct}%`,
+                        top: `${p.originYPct}%`,
+                        width: `${p.size}px`,
+                        height: `${p.size}px`,
+                        backgroundColor: p.color,
+                        boxShadow: `0 0 ${p.size * 3}px ${p.color}, 0 0 ${p.size * 5.2}px rgba(255, 200, 218, 0.56)`,
+                        ['--hb-dx' as string]: `${p.dx}px`,
+                        ['--hb-dy' as string]: `${p.dy}px`,
+                        ['--hb-sc' as string]: `${p.scale.toFixed(2)}`,
+                        ['--hb-pdur' as string]: `${p.duration.toFixed(2)}s`,
+                        ['--hb-pdelay' as string]: `${p.delay.toFixed(2)}s`,
+                      } as React.CSSProperties
+                    }
+                  />
+                ),
+              )}
+            </>
+          )}
+        </div>
       </div>
 
       {/* Quiet poetic bottom hint */}
-      <div
-        className="pointer-events-none absolute inset-x-0 bottom-8 sm:bottom-11 z-20 flex flex-col items-center gap-2 transition-opacity duration-500 safe-bottom"
-        style={{ opacity: canInteract ? frame.hintOpacity : 0 }}
-      >
-        <p
-          className="text-xs sm:text-[13px] tracking-[0.28em]"
-          style={{
-            color: palette.textMuted,
-            fontFamily: 'var(--font-body)',
-          }}
-        >
-          轻触以散作满天飞花
-        </p>
-      </div>
+      {!scattering && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-8 sm:bottom-11 z-20 flex flex-col items-center gap-2 hb-hint-pulse safe-bottom">
+          <p
+            className="text-xs sm:text-[13px] tracking-[0.28em]"
+            style={{
+              color: palette.textMuted,
+              fontFamily: 'var(--font-body)',
+            }}
+          >
+            轻触以散作满天光尘
+          </p>
+        </div>
+      )}
     </div>
   );
 }

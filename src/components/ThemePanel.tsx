@@ -17,7 +17,9 @@ import {
   Upload,
 } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
+import heartGreenVinesUrl from '../assets/images/heart_green_climbing_vines_1798804307839.jpg';
 import silkPinkyHookUrl from '../assets/images/silk_pinky_hook_1798729431915.jpg';
+import { ParticleFlower } from './ParticleFlower';
 import { ASSET_URLS, createDefaultDatabase } from '../data/defaults';
 import type {
   GlobalCssScheme,
@@ -676,7 +678,7 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash, onOpenImageB
               shortDesc: string;
             }> = [
               { id: 'red-thread', name: '红线玉手', shortDesc: '双生缠线 · 拉钩白蝶' },
-              { id: 'heart-bloom', name: '心花绽放', shortDesc: '空心生花 · 呼吸散瓣' },
+              { id: 'heart-bloom', name: '心花绽放', shortDesc: '青藤攀心 · 疏花呼吸' },
               { id: 'white-butterfly', name: '白蝶梦径', shortDesc: '极简光蝶 · 粉尘心迹' },
               { id: 'none', name: '关闭开屏', shortDesc: '启动直达资料库' },
             ];
@@ -733,30 +735,47 @@ export function ThemePanel({ styleConfig, onChange, onReplaySplash, onOpenImageB
                         />
                       )}
                       {currentSplash === 'heart-bloom' && (
-                        <svg viewBox="0 0 48 48" className="w-10 h-10" aria-hidden="true">
-                          <path
-                            d="M24,16 C20,10 11,8 7,15 C3,22 8,31 24,41 C40,31 45,22 41,15 C37,8 28,10 24,16"
-                            fill="none"
-                            stroke="rgba(249,235,234,0.72)"
-                            strokeWidth="1.25"
-                            strokeLinecap="round"
+                        <span
+                          className="relative h-full mx-auto block"
+                          style={{ aspectRatio: '896 / 1200' }}
+                        >
+                          <img
+                            src={heartGreenVinesUrl}
+                            alt="心花绽放开屏图标"
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-contain select-none"
+                            style={{ mixBlendMode: 'screen' }}
                           />
-                          <path
-                            d="M24,24 C29,19 35,15 41,10 M24,25 C18,29 12,33 7,38"
-                            fill="none"
-                            stroke="rgba(240,126,152,0.68)"
-                            strokeWidth="0.9"
-                            strokeLinecap="round"
-                          />
-                          <circle cx="24" cy="23.5" r="5.2" fill="#e8264c" opacity="0.94" />
-                          <circle cx="24" cy="23.5" r="2.2" fill="#ffe6ed" />
-                          <circle cx="35.5" cy="14" r="3.4" fill="#ff5478" opacity="0.9" />
-                          <circle cx="35.5" cy="14" r="1.3" fill="#fff0f4" />
-                          <circle cx="13" cy="32.5" r="3.0" fill="#c9183c" opacity="0.88" />
-                          <circle cx="13" cy="32.5" r="1.1" fill="#ffdbe6" />
-                          <circle cx="39.5" cy="18.5" r="1.7" fill="#ff9eb5" opacity="0.85" />
-                          <circle cx="17" cy="14" r="1.5" fill="#ffa8c0" opacity="0.8" />
-                        </svg>
+                          {[
+                            { id: 'tm-hero', sp: 'peony' as const, tint: 'crimson' as const, x: '55.6%', y: '62.6%', w: '26%', r: '8deg' },
+                            { id: 'tm-ra', sp: 'peony' as const, tint: 'crimson' as const, x: '67.8%', y: '50.0%', w: '22%', r: '-12deg' },
+                            { id: 'tm-lo', sp: 'peony' as const, tint: 'blush' as const, x: '22.2%', y: '60.6%', w: '20%', r: '-22deg' },
+                            { id: 'tm-ml', sp: 'windmill' as const, tint: 'coral' as const, x: '47.6%', y: '70.8%', w: '19%', r: '14deg' },
+                            { id: 'tm-ab', sp: 'bud' as const, tint: 'plum' as const, x: '52.6%', y: '83.4%', w: '14%', r: '18deg' },
+                          ].map((fl) => (
+                            <span
+                              key={fl.id}
+                              aria-hidden="true"
+                              className="absolute pointer-events-none"
+                              style={{
+                                left: fl.x,
+                                top: fl.y,
+                                width: fl.w,
+                                aspectRatio: '1 / 1',
+                                transformOrigin: '50% 50%',
+                                transform: `translate(-50%, -50%) rotate(${fl.r})`,
+                              }}
+                            >
+                              <ParticleFlower
+                                id={fl.id}
+                                species={fl.sp}
+                                tint={fl.tint}
+                                delaySec={0}
+                                mini
+                              />
+                            </span>
+                          ))}
+                        </span>
                       )}
                       {currentSplash === 'white-butterfly' && (
                         <svg viewBox="0 0 48 48" className="w-9 h-9" aria-hidden="true">
